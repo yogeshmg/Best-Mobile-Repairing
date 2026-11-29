@@ -46,6 +46,7 @@ nav button.on{color:var(--acc)}nav svg{width:22px;height:22px;fill:none;stroke:c
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
+addEventListener('unhandledrejection',e=>{const m=String((e.reason&&e.reason.message)||e.reason);if(/permission|insufficient/i.test(m))alert('Blocked by Firebase Rules: '+m)});
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 const ST={received:'Received',repair:'In repair',ok:'Repaired',no:'Cannot repair',delivered:'Delivered'};
 const CAN={admin:['jobs','new','dash','close','supp','staff'],manager:['jobs','new','dash','close','supp'],technician:['jobs']};
@@ -234,7 +235,7 @@ let unsubs=[],mode='in';
 const upd=(id,d)=>db.collection('jobs').doc(id).update({...d,updatedAt:TS()});
 const nextNo=()=>{const r=db.collection('meta').doc('counter');return db.runTransaction(async t=>{const d=await t.get(r);const n=(d.exists?d.data().n:0)+1;t.set(r,{n});return n})};
 const addJob=d=>db.collection('jobs').add({...d,createdAt:TS(),updatedAt:TS()});
-const setRole=(id,r)=>db.collection('users').doc(id).update({role:r});
+const setRole=async(id,r)=>{try{await db.collection('users').doc(id).update({role:r})}catch(e){alert('Role was NOT saved.\nReason: '+(e.code||'')+' '+(e.message||e));render()}};
 const purgePhotos=id=>db.collection('jobs').doc(id).update({photos:[]});
 const addEntry=d=>db.collection('entries').add({...d,createdAt:TS()});
 const addPurchase=d=>db.collection('purchases').add({...d,createdAt:TS()});
