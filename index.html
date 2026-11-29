@@ -3,6 +3,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101c2c">
 <title>Best Mobile Repairing</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f2f3f0;--card:#fff;--ink:#16212b;--mute:#667480;--line:#dfe3e0;--acc:#0e7c66;--ok:#1b7f4b;--no:#c0392b;--warn:#b86e00;--bar:#101c2c}
@@ -43,6 +46,7 @@ nav button.on{color:var(--acc)}nav svg{width:22px;height:22px;fill:none;stroke:c
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 const ST={received:'Received',repair:'In repair',ok:'Repaired',no:'Cannot repair',delivered:'Delivered'};
 const CAN={admin:['jobs','new','dash','close','supp','staff'],manager:['jobs','new','dash','close','supp'],technician:['jobs']};
 const LBL={jobs:'Jobs',new:'New job',dash:'Dashboard',close:'Day close',supp:'Suppliers',staff:'Team'};
