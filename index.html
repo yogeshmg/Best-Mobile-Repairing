@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101c2c">
+<title>Best Mobile Repairing</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f2f3f0;--card:#fff;--ink:#16212b;--mute:#667480;--line:#dfe3e0;--acc:#0e7c66;--ok:#1b7f4b;--no:#c0392b;--warn:#b86e00;--bar:#101c2c}
+@media(prefers-color-scheme:dark){:root{--bg:#0e151b;--card:#17212a;--ink:#e7edf1;--mute:#8d9ca6;--line:#26333d;--acc:#2bb598;--ok:#4cc58a;--no:#ef7d73;--warn:#e8a63c;--bar:#0a1016}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--bar);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;display:flex;justify-content:space-between;align-items:center}
+.brand{display:flex;gap:10px;align-items:center}.brand b{font-size:16px;font-weight:700}.brand small{display:block;opacity:.7;font-size:12px}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:800}
+.logo.big{width:48px;height:48px;font-size:22px;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;padding:6px 13px;font:inherit;font-size:13px;font-weight:500;white-space:nowrap}
+.chip.on{background:var(--acc);color:#fff;border-color:var(--acc)}header .chip{background:#ffffff1f;color:#fff;border-color:#ffffff33}
+main{padding:12px;max-width:640px;margin:auto}.gate{padding-top:10vh}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+h2{margin:0 0 4px;font-size:20px}.mute{color:var(--mute);font-size:14px;margin:2px 0}
+.job{border-left:4px solid var(--c,var(--line))}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}.top b{font-size:13px;color:var(--mute);font-weight:600}
+.job h3{margin:4px 0 2px;font-size:17px;font-weight:700}
+.kv{display:grid;grid-template-columns:92px 1fr;gap:2px 8px;margin:8px 0;font-size:14px}.kv span{color:var(--mute)}
+.badge{font-size:12px;font-weight:600;padding:2px 10px;border-radius:10px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.s-received{--c:var(--mute)}.s-repair{--c:var(--warn)}.s-ok{--c:var(--ok)}.s-no{--c:var(--no)}.s-delivered{--c:var(--acc)}
+label{display:block;font-size:13px;font-weight:500;color:var(--mute);margin:12px 0 4px}
+input,select{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit}
+input:focus,select:focus{outline:2px solid var(--acc);border-color:transparent}
+.btn{border:0;border-radius:9px;padding:10px 15px;font:inherit;font-weight:600;background:var(--acc);color:#fff;margin:10px 8px 0 0}
+.btn.g{background:var(--ok)}.btn.r{background:var(--no)}.btn.l{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn.full{width:100%;margin-right:0}
+.row{display:flex;gap:8px}.row>*{flex:1}.scroll{overflow-x:auto;padding-bottom:4px;margin:8px 0 2px}.scroll .chip{flex:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid .box{margin:0}.grid b{font-size:26px;display:block;font-weight:800}.grid span{color:var(--mute);font-size:13px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;border:0;background:none;color:var(--mute);padding:8px 0 7px;font:inherit;font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button.on{color:var(--acc)}nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#modal{position:fixed;inset:0;background:#000a;display:none;align-items:flex-end;z-index:9}
+#modal>div{background:var(--card);width:100%;max-height:85vh;overflow:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom));border-radius:16px 16px 0 0}
+.err{color:var(--no);font-size:14px;margin:6px 0 0}.empty{text-align:center;color:var(--mute);margin:36px 0}
+</style></head><body>
+<div id="app"></div><div id="modal"><div id="mbody"></div></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const ST={received:'Received',repair:'In repair',ok:'Repaired',no:'Cannot repair',delivered:'Delivered'};
+const CAN={admin:['jobs','new','dash','close','supp','staff'],manager:['jobs','new','dash','close','supp'],technician:['jobs']};
+const LBL={jobs:'Jobs',new:'New job',dash:'Dashboard',close:'Day close',supp:'Suppliers',staff:'Team'};
+const ICON={close:'<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M8 15h3"/>',supp:'<path d="M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4"/>',jobs:'<path d="M4 6h16M4 12h16M4 18h10"/>',new:'<path d="M12 5v14M5 12h14"/>',dash:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',staff:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M17 5a3 3 0 010 6M19 14c2 1 3 3 3 6"/>'};
+let me=null,jobs=[],staff=[],entries=[],purchases=[],closes=[],tab='jobs',filter='all',q='';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pv=n=>'R-'+String(n).padStart(4,'0'),money=n=>'₹'+(Number(n)||0),cap=s=>s[0].toUpperCase()+s.slice(1);
+const isMgr=()=>me&&['admin','manager'].includes(me.role);
+const sameDay=t=>t&&t.toDate&&t.toDate().toDateString()===new Date().toDateString();
+const rowKV=(k,v)=>v?`<span>${k}</span><div>${v}</div>`:'';
+
+/* ---------- Layout ---------- */
+function gate(){const b=me.role==='blocked';return `<main class="gate"><div class="box"><div class="logo big">B</div><h2>${b?'Access disabled':'Waiting for approval'}</h2><p class="mute">${b?'Your access has been turned off. Please contact the admin.':'Your request has been sent to the admin. This screen updates automatically once a role is assigned.'}</p><p class="mute">${esc(me.email)}</p>${userBtn()}</div></main>`}
+function render(){
+ if(!me)return;
+ if(!CAN[me.role]){$('#app').innerHTML=gate();return}
+ const tabs=CAN[me.role];if(!tabs.includes(tab))tab='jobs';
+ $('#app').innerHTML=`<header><div class="brand"><div class="logo">B</div><div><b>Best Mobile Repairing</b><small>${esc(me.name)} · ${cap(me.role)}</small></div></div>${userBtn()}</header>
+ <main>${{jobs:jobsView,new:newView,dash:dashView,close:closeView,supp:suppView,staff:staffView}[tab]()}</main>
+ <nav>${tabs.map(t=>`<button class="${tab===t?'on':''}" onclick="tab='${t}';render();scrollTo(0,0)"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${t==='jobs'&&me.role==='technician'?'My jobs':LBL[t]}</button>`).join('')}</nav>`;
+}
+
+/* ---------- Jobs ---------- */
+function jobsView(){
+ const ql=q.toLowerCase();
+ const list=jobs.filter(j=>(filter==='all'||j.status===filter)&&(!ql||[j.name,j.mobile,j.model,pv(j.no)].join(' ').toLowerCase().includes(ql)));
+ return `${me.role==='technician'?'<button class="btn full" style="margin:0 0 10px" onclick="quickJob()">+ Quick job (direct from customer)</button>':''}<input placeholder="Search name, mobile or receipt no." value="${esc(q)}" oninput="q=this.value;render();const i=document.querySelector('main input');i.focus();i.setSelectionRange(99,99)">
+ <div class="row scroll">${['all',...Object.keys(ST)].map(s=>`<button class="chip ${filter===s?'on':''}" onclick="filter='${s}';render()">${s==='all'?'All':ST[s]}</button>`).join('')}</div>
+ ${list.map(jobCard).join('')||'<p class="empty">No jobs found</p>'}`;
+}
+function jobCard(j){
+ const t=staff.find(s=>s.id===j.tech);let acts='';
+ if(['received','repair'].includes(j.status)){
+  if(j.status==='received')acts+=`<button class="btn" onclick="upd('${j.id}',{status:'repair'})">Start work</button>`;
+  acts+=`<button class="btn g" onclick="markOk('${j.id}')">Repaired</button><button class="btn r" onclick="markNo('${j.id}')">Cannot repair</button>`;
+ }
+ if(isMgr()){
+  if(j.status!=='delivered')acts+=`<select style="margin-top:10px" onchange="upd('${j.id}',{tech:this.value||null})"><option value="">Assign technician</option>${staff.filter(s=>s.role==='technician').map(s=>`<option value="${s.id}" ${j.tech===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`;
+  if(['ok','no'].includes(j.status))acts+=`<button class="btn" onclick="deliver('${j.id}')">Deliver &amp; collect payment</button>`;
+ }
+ return `<div class="box job s-${j.status}"><div class="top"><b>${pv(j.no)}${j.direct?' · Direct':''}</b><span class="badge">${ST[j.status]}</span></div>
+ <h3>${esc(j.name)}</h3><div class="mute">${esc(j.model)} · ${esc(j.problem)}</div>
+ <div class="kv">${rowKV('Mobile',`<a href="tel:${esc(j.mobile)}" style="color:var(--acc)">${esc(j.mobile)}</a>`)}${rowKV('Estimate',money(j.amount)+(j.advance?` (advance ${money(j.advance)})`:''))}${rowKV('Accessories',esc(j.other))}${rowKV('Technician',t&&esc(t.name))}
+ ${rowKV('Part',j.part&&`${esc(j.part)} (${esc(j.supplier||'-')})${isMgr()?' · cost '+money(j.partCost):''}`)}${rowKV('Reason',esc(j.reason))}
+ ${j.status==='delivered'?rowKV('Paid',`${money(j.received)} via ${esc(j.mode)}${j.received<j.amount?` <span style="color:var(--no)">(short ${money(j.amount-j.received)})</span>`:''}`):''}</div>
+ ${j.photos&&j.photos.length?`<div class="row">${j.photos.map(x=>`<img src="${x}" style="max-width:48%;border-radius:8px">`).join('')}</div>`:''}
+ ${acts}${isMgr()?extraBtns(j):''}</div>`;
+}
+function markOk(id){ask('Part details',[{k:'part',l:'Part used (leave empty if none)'},{k:'supplier',l:'Supplier',list:'sups'},{k:'partCost',l:'Part cost ₹',t:'number'}],v=>upd(id,{status:'ok',part:v.part,supplier:v.supplier,partCost:Number(v.partCost)||0}))}
+function markNo(id){ask('Cannot repair: reason',[{k:'reason',l:'Reason (required)',req:1}],v=>upd(id,{status:'no',reason:v.reason,part:'',partCost:0}))}
+function deliver(id){const j=jobs.find(x=>x.id===id);ask('Collect payment',[{k:'received',l:`Amount received ₹ (estimate ${j.amount})`,t:'number',v:Math.max(0,(j.amount||0)-(j.advance||0)),req:1},{k:'mode',l:'Payment mode',o:['Cash','UPI','Card']}],
+ v=>upd(id,{status:'delivered',received:(Number(v.received)||0)+(j.advance||0),mode:v.mode,deliveredAt:TS()}))}
+
+/* ---------- New job ---------- */
+function newView(){
+ return `<div class="box"><h2>New repair job</h2><p class="mute">A receipt number is generated automatically.</p>
+ <label>Customer name</label><input id="n_name"><label>Mobile number</label><input id="n_mobile" type="tel" maxlength="10">
+ <label>Model</label><input id="n_model"><label>Problem</label><input id="n_problem" list="probs"><datalist id="probs">${['Broken display','Battery','Charging port','Speaker / Mic','Software / Hang','Water damage','Network / SIM','Camera'].map(p=>`<option>${p}`).join('')}</datalist>
+ <div class="row"><div><label>Estimate ₹</label><input id="n_amount" type="number"></div><div><label>Advance ₹</label><input id="n_advance" type="number"></div></div>
+ <label>Other (SIM, cover, memory card...)</label><input id="n_other">
+ <label>Technician</label><select id="n_tech"><option value="">Assign later</option>${staff.filter(s=>s.role==='technician').map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
+ <label>Photos (optional, up to 2)</label><input id="n_photos" type="file" accept="image/*" multiple>
+ <p class="err" id="n_err"></p><button class="btn full" onclick="saveJob()">Create receipt</button></div>`;
+}
+async function saveJob(){
+ const g=i=>$('#n_'+i).value.trim();
+ if(!g('name')||!g('mobile')||!g('model')||!g('problem'))return $('#n_err').textContent='Name, mobile, model and problem are required';
+ const photos=await Promise.all([...$('#n_photos').files].slice(0,2).map(shrink));
+ const no=await nextNo();
+ const data={no,name:g('name'),mobile:g('mobile'),model:g('model'),problem:g('problem'),amount:Number(g('amount'))||0,advance:Number(g('advance'))||0,other:g('other'),tech:g('tech')||null,status:'received',photos,by:me.uid};
+ await addJob(data);tab='jobs';filter='all';render();done(data);
+}
+
+/* ---------- Dashboard ---------- */
+function dashView(){
+ const c=s=>jobs.filter(j=>j.status===s).length;
+ const td=jobs.filter(j=>j.status==='delivered'&&sameDay(j.deliveredAt));
+ const earn=td.reduce((a,j)=>a+(j.received||0),0),cost=td.reduce((a,j)=>a+(j.partCost||0),0);
+ const old=jobs.filter(j=>['ok','no'].includes(j.status)&&j.updatedAt&&Date.now()-j.updatedAt.toDate()>15*864e5);
+ const tech={};jobs.filter(j=>j.tech&&['ok','delivered'].includes(j.status)).forEach(j=>tech[j.tech]=(tech[j.tech]||0)+1);
+ const card=(l,v)=>`<div class="box"><span>${l}</span><b>${v}</b></div>`;
+ return `<div class="grid">${card('Pending',c('received')+c('repair'))}${card('Ready for delivery',c('ok')+c('no'))}${card("Today's collection",money(earn))}${card("Today's profit",money(earn-cost))}</div>
+ ${old.length?`<div class="box"><b class="err">Not collected for 15+ days (${old.length})</b><p class="mute">${old.map(j=>pv(j.no)+' '+esc(j.name)).join(', ')}</p></div>`:''}
+ <div class="box"><b>Technician performance</b>${Object.entries(tech).map(([id,n])=>`<div class="top" style="margin-top:8px"><span>${esc((staff.find(s=>s.id===id)||{}).name||'Unknown')}</span><b>${n} jobs</b></div>`).join('')||'<p class="mute">No completed jobs yet</p>'}</div>`;
+}
+
+/* ---------- Team (admin) ---------- */
+function staffView(){
+ const rank={pending:0,technician:1,manager:2,admin:3,blocked:4};
+ return `<h2 style="margin:6px 2px">Team &amp; access</h2><p class="mute" style="margin:0 2px 8px">Assign a role to give someone access. They see only what their role allows.</p>`+
+ [...staff].sort((a,b)=>rank[a.role]-rank[b.role]).map(s=>`<div class="box"><div class="top"><b style="color:var(--ink);font-size:16px">${esc(s.name)}</b>${s.role==='pending'?'<span class="badge s-repair">Needs approval</span>':''}</div><p class="mute">${esc(s.email)}</p>
+ <select ${s.id===me.uid?'disabled':''} onchange="setRole('${s.id}',this.value)">${['pending','technician','manager','admin','blocked'].map(r=>`<option value="${r}" ${s.role===r?'selected':''}>${cap(r)}</option>`).join('')}</select></div>`).join('');
+}
+
+/* ---------- Photos ---------- */
+function shrink(f){return new Promise(res=>{const i=new Image();i.onload=()=>{const r=Math.min(1,640/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*r;c.height=i.height*r;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(i.src);res(c.toDataURL('image/jpeg',.5))};i.src=URL.createObjectURL(f)})}
+function cleanup(){jobs.filter(j=>j.photos&&j.photos.length&&j.status==='delivered'&&j.deliveredAt&&j.deliveredAt.toDate&&Date.now()-j.deliveredAt.toDate()>30*864e5).forEach(j=>purgePhotos(j.id))}
+
+/* ---------- Print + WhatsApp ---------- */
+const REG={};
+function waMsg(j){const h=`Hello ${j.name}, this is Best Mobile Repairing.\n`;
+ if(j.status==='ok')return h+`Your ${j.model} is repaired and ready. Please collect it with receipt ${pv(j.no)}. Total: ₹${j.amount}.`;
+ if(j.status==='no')return h+`Sorry, we could not repair your ${j.model}. Please collect it with receipt ${pv(j.no)}.`;
+ if(j.status==='delivered')return h+`Thank you! We received ₹${j.received} for receipt ${pv(j.no)}.`;
+ return h+`We have received your ${j.model}. Receipt no. ${pv(j.no)}, estimated cost ₹${j.amount}.`}
+function extraBtns(j){REG[j.no]=j;let n=String(j.mobile).replace(/\D/g,'');if(n.length===10)n='91'+n;
+ return `<div><button class="btn l" onclick="printJob(${j.no})">Print receipt</button><a class="btn g" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(waMsg(j))}">WhatsApp</a></div>`}
+function done(j){$('#modal').style.display='flex';$('#mbody').innerHTML=`<h3 style="margin:0">Receipt created</h3><p style="font-size:26px;font-weight:800;margin:6px 0">${pv(j.no)}</p>${extraBtns(j)}<button class="btn" onclick="closeM()">Close</button>`}
+function printJob(no){const j=REG[no];const d=(j.createdAt&&j.createdAt.toDate?j.createdAt.toDate():new Date()).toLocaleString('en-IN');
+ const w=window.open('','_blank');if(!w)return alert('Please allow pop-ups to print');
+ const rows=[['Receipt',`<b>${pv(j.no)}</b>`],['Date',d],['Name',esc(j.name)],['Mobile',esc(j.mobile)],['Model',esc(j.model)],['Problem',esc(j.problem)],['Estimate',money(j.amount)],['Advance',money(j.advance)],['Other',esc(j.other||'-')]];
+ w.document.write(`<html><head><meta charset="utf-8"><title>${pv(j.no)}</title><style>@page{margin:4mm}body{font:14px/1.5 sans-serif;width:72mm;margin:0 auto}h2,p{margin:2px 0;text-align:center}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td:first-child{width:30%;color:#444}hr{border:0;border-top:1px dashed #000}</style></head><body><h2>Best Mobile Repairing</h2><p>Repair receipt</p><hr><table>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><hr><p style="font-size:12px">Please bring this receipt when collecting your phone.</p><script>onload=()=>print()<\/script></body></html>`);w.document.close()}
+
+/* ---------- Modal ---------- */
+function ask(title,fields,onOk){
+ $('#modal').style.display='flex';
+ $('#mbody').innerHTML=`<h3 style="margin:0">${title}</h3>${fields.map(f=>`<label>${f.l}</label>${f.o?`<select id="m_${f.k}">${f.o.map(o=>`<option>${o}`).join('')}</select>`:`<input id="m_${f.k}" type="${f.t||'text'}" value="${esc(f.v??'')}" ${f.list?`list="${f.list}"`:''}>`}`).join('')}
+ <datalist id="sups">${supNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist><p class="err" id="m_err"></p><button class="btn" id="m_ok">Save</button><button class="btn l" onclick="closeM()">Cancel</button>`;
+ $('#m_ok').onclick=async()=>{const v={};for(const f of fields){v[f.k]=$('#m_'+f.k).value.trim();if(f.req&&!v[f.k])return $('#m_err').textContent='This field is required'}
+  try{await onOk(v);closeM()}catch(e){$('#m_err').textContent='Could not save: '+e.message}};
+}
+const closeM=()=>$('#modal').style.display='none';
+
+/* ---------- Quick job, Day close, Suppliers ---------- */
+const MODES=['Cash','UPI','Card'],today=()=>new Date().toLocaleDateString('en-CA'),dayOf=t=>t&&t.toDate?t.toDate().toLocaleDateString('en-CA'):'';
+const supNames=()=>[...new Set(purchases.map(p=>p.supplier))],kk=x=>String(x||'').trim().toLowerCase();
+const diffTxt=n=>n===0?'Matched ✓':(n>0?'Excess ':'Short ')+money(Math.abs(n));
+const line=(l,v,c)=>`<div class="top" style="margin:6px 0"><span>${l}</span><b style="color:${c||'var(--ink)'}">${v}</b></div>`;
+function quickJob(){ask('Quick job (direct entry)',[{k:'name',l:'Customer name',req:1},{k:'mobile',l:'Mobile number',t:'tel',req:1},{k:'model',l:'Model',req:1},{k:'problem',l:'Problem',req:1},{k:'amount',l:'Estimate ₹',t:'number'}],async v=>{
+ const no=await nextNo();const d={no,name:v.name,mobile:v.mobile,model:v.model,problem:v.problem,amount:Number(v.amount)||0,advance:0,other:'',tech:me.uid,status:'repair',direct:true,photos:[],by:me.uid};
+ await addJob(d);setTimeout(()=>done(d),60)})}
+function dayFigures(d){
+ const dj=jobs.filter(j=>j.status==='delivered'&&dayOf(j.deliveredAt)===d);
+ const adv=jobs.filter(j=>dayOf(j.createdAt)===d).reduce((a,j)=>a+(j.advance||0),0);
+ const bal=m=>dj.filter(j=>j.mode===m).reduce((a,j)=>a+Math.max(0,(j.received||0)-(j.advance||0)),0);
+ const en=entries.filter(e=>e.date===d),pu=purchases.filter(p=>p.date===d&&p.paid>0);
+ const inc=m=>en.filter(e=>e.kind==='income'&&e.mode===m).reduce((a,e)=>a+e.amount,0);
+ const out=en.filter(e=>e.kind==='expense'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0)+pu.filter(p=>p.mode==='Cash').reduce((a,p)=>a+p.paid,0);
+ return {en,pu,cashIn:bal('Cash')+adv+inc('Cash'),upi:bal('UPI')+inc('UPI'),card:bal('Card')+inc('Card'),cashOut:out};
+}
+let cdate=null;
+function closeView(){
+ const d=cdate||(cdate=today()),f=dayFigures(d),cl=closes.find(c=>c.date===d);
+ const prev=[...closes].filter(c=>c.date<d).sort((a,b)=>b.date.localeCompare(a.date))[0];
+ const open=cl?cl.opening:(prev?prev.counted:0),exp=open+f.cashIn-f.cashOut;
+ return `<div class="box"><label style="margin-top:0">Date</label><input type="date" value="${d}" max="${today()}" onchange="cdate=this.value;render()"></div>
+ <div class="box"><h2>Cash drawer ${cl?'<span class="badge s-delivered">Closed</span>':''}</h2>
+ <label>Opening cash ₹</label><input id="c_open" type="number" value="${open}" ${cl?'disabled':''} oninput="upClose()">
+ ${line('Cash from jobs &amp; advances',money(f.cashIn))}<p class="mute" style="margin:-4px 0 6px">Advances are counted as cash.</p>${line('Cash paid out (expenses, suppliers)','− '+money(f.cashOut))}${line('Expected in drawer',`<span id="c_exp">${money(exp)}</span>`)}
+ <label>Counted cash ₹</label><input id="c_cnt" type="number" value="${cl?cl.counted:''}" ${cl?'disabled':''} oninput="upClose()">
+ <div class="top" style="margin-top:10px"><span>Difference</span><b id="c_diff">${cl?diffTxt(cl.counted-exp):'-'}</b></div>
+ ${cl?'':`<button class="btn full" onclick="closeDay()">Close day</button>`}${cl&&me.role==='admin'?`<button class="btn l full" onclick="delClose('${d}')">Reopen day (admin)</button>`:''}</div>
+ <div class="box"><b>Non-cash received</b>${line('UPI',money(f.upi))}${line('Card',money(f.card))}</div>
+ <div class="box"><div class="top"><b style="font-size:15px">Other entries</b><button class="chip" onclick="entryForm()">+ Add</button></div>
+ ${f.en.map(e=>line(`${esc(e.note)} <span class="mute">(${e.mode})</span>`,(e.kind==='income'?'+':'−')+money(e.amount),e.kind==='income'?'var(--ok)':'var(--no)')).join('')}
+ ${f.pu.map(p=>line(`Supplier: ${esc(p.supplier)} <span class="mute">(${p.mode})</span>`,'−'+money(p.paid),'var(--no)')).join('')}${f.en.length+f.pu.length?'':'<p class="mute">Nothing added</p>'}</div>
+ <div class="box"><b>Recent closings</b>${[...closes].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,7).map(c=>line(c.date,diffTxt(c.diff),c.diff?'var(--no)':'var(--ok)')).join('')||'<p class="mute">None yet</p>'}</div>`;
+}
+function upClose(){const f=dayFigures(cdate),e=(Number($('#c_open').value)||0)+f.cashIn-f.cashOut,c=$('#c_cnt').value;$('#c_exp').textContent=money(e);$('#c_diff').textContent=c===''?'-':diffTxt(Number(c)-e)}
+async function closeDay(){const d=cdate,f=dayFigures(d),o=Number($('#c_open').value)||0,c=$('#c_cnt').value;if(c==='')return alert('Enter the counted cash first');const e=o+f.cashIn-f.cashOut;
+ await saveClose(d,{date:d,opening:o,expected:e,counted:Number(c),diff:Number(c)-e,cashIn:f.cashIn,cashOut:f.cashOut,upi:f.upi,card:f.card,by:me.uid})}
+const entryForm=()=>ask('Add entry',[{k:'kind',l:'Type',o:['expense','income']},{k:'note',l:'Note',req:1},{k:'amount',l:'Amount ₹',t:'number',req:1},{k:'mode',l:'Mode',o:MODES}],v=>addEntry({date:cdate||today(),kind:v.kind,note:v.note,amount:Number(v.amount)||0,mode:v.mode,by:me.uid}));
+function suppView(){
+ const names=supNames(),used=jobs.filter(j=>j.part&&['ok','delivered'].includes(j.status));
+ const unk=[...new Set(used.filter(j=>!names.some(n=>kk(n)===kk(j.supplier))).map(j=>j.supplier||'(blank)'))];
+ return `<button class="btn full" style="margin:0 0 6px" onclick="purchaseForm()">+ New purchase</button>
+ ${unk.length?`<div class="box"><b class="err">Parts used from suppliers with no purchase entry</b><p class="mute">${unk.map(esc).join(', ')}</p></div>`:''}
+ ${names.map(n=>{const p=purchases.filter(x=>x.supplier===n),bought=p.reduce((a,x)=>a+(x.amount||0),0),paid=p.reduce((a,x)=>a+(x.paid||0),0),u=used.filter(j=>kk(j.supplier)===kk(n)).reduce((a,j)=>a+(j.partCost||0),0);
+ return `<div class="box"><div class="top"><b style="font-size:16px;color:var(--ink)">${esc(n)}</b><button class="chip" data-n="${esc(n)}" onclick="payForm(this.dataset.n)">Pay</button></div>
+ <div class="kv" style="grid-template-columns:1fr auto">${rowKV('Purchased',money(bought))}${rowKV('Used in jobs',money(u))}${rowKV('Stock in hand',money(bought-u))}${rowKV('Paid',money(paid))}${rowKV('Balance due',`<b style="color:${bought>paid?'var(--no)':'var(--ok)'}">${money(bought-paid)}</b>`)}</div>
+ ${u>bought?'<p class="err">Used more than purchased. Please check entries.</p>':''}</div>`}).join('')||'<p class="empty">No purchases yet</p>'}
+ ${purchases.length?`<div class="box"><b>Recent entries</b>${[...purchases].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(p=>line(`${p.date} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+p.qty:''}`,p.amount?money(p.amount):'Paid '+money(p.paid))).join('')}</div>`:''}`;
+}
+const purchaseForm=()=>ask('New purchase',[{k:'supplier',l:'Supplier',list:'sups',req:1},{k:'part',l:'Part',req:1},{k:'qty',l:'Quantity',t:'number',v:1},{k:'amount',l:'Total amount ₹',t:'number',req:1},{k:'paid',l:'Paid now ₹',t:'number',v:0},{k:'mode',l:'Paid via',o:MODES}],v=>addPurchase({date:today(),supplier:v.supplier.trim(),part:v.part,qty:Number(v.qty)||0,amount:Number(v.amount)||0,paid:Number(v.paid)||0,mode:v.mode,by:me.uid}));
+const payForm=n=>ask('Pay '+n,[{k:'paid',l:'Amount paid ₹',t:'number',req:1},{k:'mode',l:'Paid via',o:MODES}],v=>addPurchase({date:today(),supplier:n,part:'Payment',qty:0,amount:0,paid:Number(v.paid)||0,mode:v.mode,by:me.uid}));
+
+/*DATA-START*/
+// ====== Paste your Firebase config here ======
+const firebaseConfig={apiKey:"AIzaSyDDisSgmCJuSEukm8D_gQNEDfIOh5eKCz4",authDomain:"best-mobile-repairing-7bfdc.firebaseapp.com",projectId:"best-mobile-repairing-7bfdc",storageBucket:"best-mobile-repairing-7bfdc.firebasestorage.app",messagingSenderId:"996330983862",appId:"1:996330983862:web:4838fb2dc2ecbd5c9db117"};
+// =============================================
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(),db=firebase.firestore(),TS=()=>firebase.firestore.FieldValue.serverTimestamp();
+let unsubs=[],mode='in';
+const upd=(id,d)=>db.collection('jobs').doc(id).update({...d,updatedAt:TS()});
+const nextNo=()=>{const r=db.collection('meta').doc('counter');return db.runTransaction(async t=>{const d=await t.get(r);const n=(d.exists?d.data().n:0)+1;t.set(r,{n});return n})};
+const addJob=d=>db.collection('jobs').add({...d,createdAt:TS(),updatedAt:TS()});
+const setRole=(id,r)=>db.collection('users').doc(id).update({role:r});
+const purgePhotos=id=>db.collection('jobs').doc(id).update({photos:[]});
+const addEntry=d=>db.collection('entries').add({...d,createdAt:TS()});
+const addPurchase=d=>db.collection('purchases').add({...d,createdAt:TS()});
+const saveClose=(date,d)=>db.collection('closes').doc(date).set({...d,createdAt:TS()});
+const delClose=date=>db.collection('closes').doc(date).delete();
+const userBtn=()=>`<button class="chip" onclick="auth.signOut()">Sign out</button>`;
+function loginView(msg){$('#app').innerHTML=`<main class="gate"><div class="box"><div class="logo big">B</div><h2>Best Mobile Repairing</h2><p class="mute">Repair job management</p>
+ ${mode==='up'?'<label>Full name</label><input id="nm">':''}<label>Email</label><input id="em" type="email" autocomplete="username"><label>Password</label><input id="pw" type="password" autocomplete="current-password">
+ <p class="err">${esc(msg||'')}</p><button class="btn full" onclick="${mode==='up'?'signup()':'login()'}">${mode==='up'?'Request access':'Sign in'}</button>
+ <button class="btn l full" onclick="mode='${mode==='up'?'in':'up'}';loginView()">${mode==='up'?'I already have an account':'New staff? Create account'}</button></div></main>`}
+async function login(){try{await auth.signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value)}catch(e){loginView('Sign-in failed. Check email and password.')}}
+async function signup(){window._nm=($('#nm').value||'').trim();try{await auth.createUserWithEmailAndPassword($('#em').value.trim(),$('#pw').value)}catch(e){loginView('Could not create account: '+e.message)}}
+let sub2=[];
+function listen(){sub2.forEach(f=>f());sub2=[];
+ if(!CAN[me.role])return render();
+ const jq=me.role==='technician'?db.collection('jobs').where('tech','==',me.uid):db.collection('jobs').orderBy('no','desc').limit(200);
+ sub2.push(jq.onSnapshot(s=>{jobs=s.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>b.no-a.no);render();if(isMgr())cleanup()}));
+ if(isMgr()){sub2.push(db.collection('users').onSnapshot(s=>{staff=s.docs.map(x=>({id:x.id,...x.data()}));render()}));
+  ['entries','purchases','closes'].forEach(c=>sub2.push(db.collection(c).limit(500).onSnapshot(s=>{const a=s.docs.map(x=>({id:x.id,...x.data()}));if(c==='entries')entries=a;else if(c==='purchases')purchases=a;else closes=a;render()})))}
+ render()}
+auth.onAuthStateChanged(async u=>{
+ unsubs.forEach(f=>f());unsubs=[];sub2.forEach(f=>f());sub2=[];
+ if(!u){me=null;return loginView()}
+ const ref=db.collection('users').doc(u.uid);const d=await ref.get();
+ if(!d.exists)await ref.set({name:window._nm||u.email.split('@')[0],email:u.email,role:'pending'});
+ unsubs.push(ref.onSnapshot(s=>{if(!s.exists)return;const old=me&&me.role;me={uid:u.uid,...s.data()};if(old!==me.role)listen();else render()}));
+});
+/*DATA-END*/
+</script></body></html>
