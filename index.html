@@ -55,7 +55,7 @@ const ICON={mine:'<path d="M5 4h14v16H5zM9 9h6M9 13h6"/>',close:'<rect x="4" y="
 let settings={},me=null,jobs=[],staff=[],entries=[],purchases=[],closes=[],suppliers=[],tab='jobs',filter='all',q='';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const pv=n=>'R-'+String(n).padStart(4,'0'),money=n=>'₹'+(Number(n)||0),cap=s=>s[0].toUpperCase()+s.slice(1);
+const pv=n=>'R-'+String(Number(n)||0).padStart(4,'0'),money=n=>'₹'+(Number(n)||0),cap=s=>s[0].toUpperCase()+s.slice(1);
 const isMgr=()=>me&&['admin','manager'].includes(me.role);
 const sameDay=t=>t&&t.toDate&&t.toDate().toDateString()===new Date().toDateString();
 const rowKV=(k,v)=>v?`<span>${k}</span><div>${v}</div>`:'';
@@ -93,12 +93,12 @@ function jobCard(j){
  if(isMgr()){
   if(['ok','no'].includes(j.status))acts+=`<button class="btn" onclick="deliver('${j.id}')">Deliver &amp; collect payment</button>`;
  }
- return `<div class="box job s-${j.status}"><div class="top"><b>${pv(j.no)}${j.direct?' · Direct':''}</b><span class="badge">${ST[j.status]}</span></div>
+ return `<div class="box job s-${j.status}"><div class="top"><b>${pv(j.no)}${j.direct?' · Direct':''}</b><span class="badge">${esc(ST[j.status]||j.status)}</span></div>
  <h3>${esc(j.name)}</h3><div class="mute">${esc(j.model)} · ${esc(j.problem)}</div>
- <div class="kv">${rowKV('Mobile',`<a href="tel:${esc(j.mobile)}" style="color:var(--acc)">${esc(j.mobile)}</a>`)}${rowKV('Estimate',esc(est(j))+(j.advance?` (advance ${money(j.advance)})`:''))}${rowKV('Accessories',esc(j.other))}${rowKV('Technician',esc(j.techName||(t&&t.name)||''))}
+ <div class="kv">${rowKV('Mobile',`<a href="tel:${esc(j.mobile)}" style="color:var(--acc)">${esc(j.mobile)}</a>`)}${rowKV('Estimate',esc(est(j))+(j.advance?` (advance ${money(j.advance)}${j.advMode&&j.advMode!=='Cash'?' by '+esc(j.advMode):''})`:''))}${rowKV('Accessories',esc(j.other))}${rowKV('Technician',esc(j.techName||(t&&t.name)||''))}
  ${rowKV('Part',j.part&&`${esc(j.part)} (${esc(j.supplier||'-')})${isMgr()?' · cost '+money(j.partCost):''}`)}${rowKV('Reason',esc(j.reason))}
  ${j.status==='delivered'?rowKV('Paid',`${money(j.received)} via ${esc(j.mode)}${j.received<j.amount?` <span style="color:var(--no)">(short ${money(j.amount-j.received)})</span>`:''}`):''}</div>
- ${j.photos&&j.photos.length?`<div class="row">${j.photos.map(x=>`<img src="${x}" style="max-width:48%;border-radius:8px">`).join('')}</div>`:''}
+ ${j.photos&&j.photos.length?`<div class="row">${j.photos.filter(x=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x)).map(x=>`<img src="${x}" style="max-width:48%;border-radius:8px">`).join('')}</div>`:''}
  ${acts}${me.role==='admin'&&!['delivered','cancelled'].includes(j.status)?`<button class="btn l" onclick="cancelJob('${j.id}')">Cancel job</button>`:''}${isMgr()&&j.status!=='cancelled'?extraBtns(j):''}</div>`;
 }
 const NONE='— select —';
@@ -113,9 +113,10 @@ function deliver(id){const j=jobs.find(x=>x.id===id);ask('Collect payment',[{k:'
 /* ---------- New job ---------- */
 function newView(){
  return `<div class="box"><h2>New repair job</h2><p class="mute">A receipt number is generated automatically.</p>
- <label>Customer name</label><input id="n_name"><label>Mobile number</label><input id="n_mobile" type="tel" maxlength="10">
+ <label>Customer name</label><input id="n_name"><label>Mobile number</label><input id="n_mobile" type="tel" inputmode="numeric" maxlength="16">
  <label>Model</label><input id="n_model"><label>Problem</label><input id="n_problem" list="probs"><datalist id="probs">${['Broken display','Battery','Charging port','Speaker / Mic','Software / Hang','Water damage','Network / SIM','Camera'].map(p=>`<option>${p}`).join('')}</datalist>
  <div class="row"><div><label>Estimate (₹ or text, e.g. Call)</label><input id="n_amount" placeholder="500 or Call"></div><div><label>Advance ₹</label><input id="n_advance" type="number"></div></div>
+ <label>Advance paid by</label><select id="n_advmode">${MODES.map(m=>`<option>${m}`).join('')}</select>
  <label>Other (SIM, cover, memory card...)</label><input id="n_other">
  <label>Photos (optional, up to 2)</label><input id="n_photos" type="file" accept="image/*" multiple>
  <p class="err" id="n_err"></p><button class="btn full" onclick="saveJob()">Create receipt</button></div>`;
@@ -123,9 +124,10 @@ function newView(){
 async function saveJob(){
  const g=i=>$('#n_'+i).value.trim();
  if(!g('name')||!g('mobile')||!g('model')||!g('problem'))return $('#n_err').textContent='Name, mobile, model and problem are required';
+ const mob=cleanMob(g('mobile'));if(!mob)return $('#n_err').textContent='Mobile number must be 10 digits';
  const photos=await Promise.all([...$('#n_photos').files].slice(0,2).map(shrink));
  const no=await nextNo();
- const data={no,name:g('name'),mobile:g('mobile'),model:g('model'),problem:g('problem'),...parseEst(g('amount')),advance:Number(g('advance'))||0,other:g('other'),tech:null,techName:null,status:'received',photos,by:me.uid,byName:me.name};
+ const data={no,name:g('name'),mobile:mob,model:g('model'),problem:g('problem'),...parseEst(g('amount')),advance:Number(g('advance'))||0,advMode:$('#n_advmode').value,other:g('other'),tech:null,techName:null,status:'received',photos,by:me.uid,byName:me.name};
  await addJob(data);tab='jobs';filter='all';render();done(data);
 }
 
@@ -163,17 +165,17 @@ function waMsg(j){const h=`Hello ${j.name}, this is Best Mobile Repairing.\n`;
  if(j.status==='delivered')return h+`Thank you! We received ₹${j.received} for receipt ${pv(j.no)}.`;
  return h+`We have received your ${j.model}. Receipt no. ${pv(j.no)}${j.amount?`, estimated cost ₹${j.amount}`:j.estText?`, estimate: ${j.estText}`:''}.`}
 function extraBtns(j){REG[j.no]=j;let n=String(j.mobile).replace(/\D/g,'');if(n.length===10)n='91'+n;
- return `<div><button class="btn l" onclick="printJob(${j.no})">Print receipt</button><a class="btn g" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(waMsg(j))}">WhatsApp</a></div>`}
+ return `<div><button class="btn l" onclick="printJob(${Number(j.no)||0})">Print receipt</button><a class="btn g" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${n}?text=${encodeURIComponent(waMsg(j))}">WhatsApp</a></div>`}
 function done(j){$('#modal').style.display='flex';$('#mbody').innerHTML=`<h3 style="margin:0">Receipt created</h3><p style="font-size:26px;font-weight:800;margin:6px 0">${pv(j.no)}</p>${extraBtns(j)}<button class="btn" onclick="closeM()">Close</button>`}
 function printJob(no){const j=REG[no];const d=(j.createdAt&&j.createdAt.toDate?j.createdAt.toDate():new Date()).toLocaleString('en-IN');
  const w=window.open('','_blank');if(!w)return alert('Please allow pop-ups to print');
- const rows=[['Receipt',`<b>${pv(j.no)}</b>`],['Date',d],['Name',esc(j.name)],['Mobile',esc(j.mobile)],['Model',esc(j.model)],['Problem',esc(j.problem)],['Estimate',esc(est(j))],['Advance',money(j.advance)],['Other',esc(j.other||'-')]];
+ const rows=[['Receipt',`<b>${pv(j.no)}</b>`],['Date',d],['Name',esc(j.name)],['Mobile',esc(j.mobile)],['Model',esc(j.model)],['Problem',esc(j.problem)],['Estimate',esc(est(j))],['Advance',money(j.advance)+(j.advance&&j.advMode?' ('+esc(j.advMode)+')':'')],['Other',esc(j.other||'-')]];
  w.document.write(`<html><head><meta charset="utf-8"><title>${pv(j.no)}</title><style>@page{size:58mm auto;margin:2mm}body{font:12px/1.4 sans-serif;width:48mm;margin:0 auto;color:#000}h2{font-size:15px}.t{font-size:10px;white-space:pre-wrap;margin-top:4px}h2,p{margin:2px 0;text-align:center}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td:first-child{width:30%;color:#444}hr{border:0;border-top:1px dashed #000}</style></head><body><h2>Best Mobile Repairing</h2><p>Repair receipt</p><hr><table>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><hr><p style="font-size:11px">Please bring this receipt when collecting your phone.</p>${settings.terms?`<hr><div class="t">${esc(settings.terms)}</div>`:''}<script>onload=()=>print()<\/script></body></html>`);w.document.close()}
 
 /* ---------- Modal ---------- */
 function ask(title,fields,onOk){
  $('#modal').style.display='flex';
- $('#mbody').innerHTML=`<h3 style="margin:0">${title}</h3>${fields.map(f=>`<label>${f.l}</label>${f.o?`<select id="m_${f.k}">${f.o.map(o=>`<option>${o}`).join('')}</select>`:`<input id="m_${f.k}" type="${f.t||'text'}" value="${esc(f.v??'')}" ${f.list?`list="${f.list}"`:''}>`}`).join('')}
+ $('#mbody').innerHTML=`<h3 style="margin:0">${esc(title)}</h3>${fields.map(f=>`<label>${esc(f.l)}</label>${f.o?`<select id="m_${f.k}">${f.o.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:`<input id="m_${f.k}" type="${f.t||'text'}" value="${esc(f.v??'')}" ${f.list?`list="${f.list}"`:''}>`}`).join('')}
  <datalist id="sups">${supNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist><p class="err" id="m_err"></p><button class="btn" id="m_ok">Save</button><button class="btn l" onclick="closeM()">Cancel</button>`;
  $('#m_ok').onclick=async()=>{const v={};for(const f of fields){v[f.k]=$('#m_'+f.k).value.trim();if(f.req&&!v[f.k])return $('#m_err').textContent='This field is required'}
   try{await onOk(v);closeM()}catch(e){$('#m_err').textContent='Could not save: '+e.message}};
@@ -187,16 +189,17 @@ const supNames=()=>{const m=new Map();[...suppliers,...purchases.map(p=>p.suppli
 const diffTxt=n=>n===0?'Matched ✓':(n>0?'Excess ':'Short ')+money(Math.abs(n));
 const line=(l,v,c)=>`<div class="top" style="margin:6px 0"><span>${l}</span><b style="color:${c||'var(--ink)'}">${v}</b></div>`;
 function quickJob(){ask('Quick job (direct entry)',[{k:'name',l:'Customer name',req:1},{k:'mobile',l:'Mobile number',t:'tel',req:1},{k:'model',l:'Model',req:1},{k:'problem',l:'Problem',req:1},{k:'amount',l:'Estimate (₹ or text, e.g. Call)'}],async v=>{
- const no=await nextNo();const d={no,name:v.name,mobile:v.mobile,model:v.model,problem:v.problem,...parseEst(v.amount),advance:0,other:'',tech:me.uid,techName:me.name,status:'repair',direct:true,photos:[],by:me.uid};
+ const mob=cleanMob(v.mobile);if(!mob)throw new Error('Mobile number must be 10 digits');
+ const no=await nextNo();const d={no,name:v.name,mobile:mob,model:v.model,problem:v.problem,...parseEst(v.amount),advance:0,other:'',tech:me.uid,techName:me.name,status:'repair',direct:true,photos:[],by:me.uid};
  await addJob(d);setTimeout(()=>done(d),60)})}
 function dayFigures(d){
  const dj=jobs.filter(j=>j.status==='delivered'&&dayOf(j.deliveredAt)===d);
- const adv=jobs.filter(j=>dayOf(j.createdAt)===d).reduce((a,j)=>a+(j.advance||0),0);
+ const nj=jobs.filter(j=>dayOf(j.createdAt)===d),adv=m=>advBy(nj,m);
  const bal=m=>dj.filter(j=>j.mode===m).reduce((a,j)=>a+Math.max(0,(j.received||0)-(j.advance||0)),0);
  const en=entries.filter(e=>e.date===d),pu=purchases.filter(p=>p.date===d&&p.paid>0),rf=purchases.filter(p=>p.date===d&&p.refund>0),rfm=m=>rf.filter(p=>p.mode===m).reduce((a,p)=>a+p.refund,0);
  const inc=m=>en.filter(e=>e.kind==='income'&&e.mode===m).reduce((a,e)=>a+e.amount,0);
  const out=en.filter(e=>e.kind==='expense'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0)+pu.filter(p=>p.mode==='Cash').reduce((a,p)=>a+p.paid,0);
- return {en,pu,rf,cashIn:bal('Cash')+adv+inc('Cash')+rfm('Cash'),upi:bal('UPI')+inc('UPI')+rfm('UPI'),card:bal('Card')+inc('Card')+rfm('Card'),cashOut:out};
+ return {en,pu,rf,cashIn:bal('Cash')+adv('Cash')+inc('Cash')+rfm('Cash'),upi:bal('UPI')+adv('UPI')+inc('UPI')+rfm('UPI'),card:bal('Card')+adv('Card')+inc('Card')+rfm('Card'),cashOut:out};
 }
 let cdate=null;
 function closeView(){
@@ -206,15 +209,15 @@ function closeView(){
  return `<div class="box"><label style="margin-top:0">Date</label><input type="date" value="${d}" max="${today()}" onchange="cdate=this.value;render()"></div>
  <div class="box"><h2>Cash drawer ${cl?'<span class="badge s-delivered">Closed</span>':''}</h2>
  <label>Opening cash ₹</label><input id="c_open" type="number" value="${open}" ${cl?'disabled':''} oninput="upClose()">
- ${line('Cash from jobs &amp; advances',money(f.cashIn))}<p class="mute" style="margin:-4px 0 6px">Advances are counted as cash.</p>${line('Cash paid out (expenses, suppliers)','− '+money(f.cashOut))}${line('Expected in drawer',`<span id="c_exp">${money(exp)}</span>`)}
+ ${line('Cash from jobs &amp; advances',money(f.cashIn))}<p class="mute" style="margin:-4px 0 6px">Includes advances paid in cash.</p>${line('Cash paid out (expenses, suppliers)','− '+money(f.cashOut))}${line('Expected in drawer',`<span id="c_exp">${money(exp)}</span>`)}
  <label>Counted cash ₹</label><input id="c_cnt" type="number" value="${cl?cl.counted:''}" ${cl?'disabled':''} oninput="upClose()">
  <div class="top" style="margin-top:10px"><span>Difference</span><b id="c_diff">${cl?diffTxt(cl.counted-exp):'-'}</b></div>
  ${cl?'':`<button class="btn full" onclick="closeDay()">Close day</button>`}${cl&&me.role==='admin'?`<button class="btn l full" onclick="delClose('${d}')">Reopen day (admin)</button>`:''}</div>
  <div class="box"><b>Non-cash received</b>${line('UPI',money(f.upi))}${line('Card',money(f.card))}</div>
  <div class="box"><div class="top"><b style="font-size:15px">Other entries</b><button class="chip" onclick="entryForm()">+ Add</button></div>
- ${f.en.map(e=>line(`${esc(e.note)} <span class="mute">(${e.mode})</span>`,(e.kind==='income'?'+':'−')+money(e.amount),e.kind==='income'?'var(--ok)':'var(--no)')).join('')}
- ${f.pu.map(p=>line(`Supplier: ${esc(p.supplier)} <span class="mute">(${p.mode})</span>`,'−'+money(p.paid),'var(--no)')).join('')}${f.rf.map(p=>line(`Supplier refund: ${esc(p.supplier)} <span class="mute">(${p.mode})</span>`,'+'+money(p.refund),'var(--ok)')).join('')}${f.en.length+f.pu.length+f.rf.length?'':'<p class="mute">Nothing added</p>'}</div>
- <div class="box"><b>Recent closings</b>${[...closes].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,7).map(c=>line(c.date,diffTxt(c.diff),c.diff?'var(--no)':'var(--ok)')).join('')||'<p class="mute">None yet</p>'}</div>`;
+ ${f.en.map(e=>line(`${esc(e.note)} <span class="mute">(${esc(e.mode)})</span>`,(e.kind==='income'?'+':'−')+money(e.amount),e.kind==='income'?'var(--ok)':'var(--no)')).join('')}
+ ${f.pu.map(p=>line(`Supplier: ${esc(p.supplier)} <span class="mute">(${esc(p.mode)})</span>`,'−'+money(p.paid),'var(--no)')).join('')}${f.rf.map(p=>line(`Supplier refund: ${esc(p.supplier)} <span class="mute">(${esc(p.mode)})</span>`,'+'+money(p.refund),'var(--ok)')).join('')}${f.en.length+f.pu.length+f.rf.length?'':'<p class="mute">Nothing added</p>'}</div>
+ <div class="box"><b>Recent closings</b>${[...closes].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,7).map(c=>line(esc(c.date),diffTxt(c.diff),c.diff?'var(--no)':'var(--ok)')).join('')||'<p class="mute">None yet</p>'}</div>`;
 }
 function upClose(){const f=dayFigures(cdate),e=(Number($('#c_open').value)||0)+f.cashIn-f.cashOut,c=$('#c_cnt').value;$('#c_exp').textContent=money(e);$('#c_diff').textContent=c===''?'-':diffTxt(Number(c)-e)}
 async function closeDay(){const d=cdate,f=dayFigures(d),o=Number($('#c_open').value)||0,c=$('#c_cnt').value;if(c==='')return alert('Enter the counted cash first');const e=o+f.cashIn-f.cashOut;
@@ -224,12 +227,12 @@ function suppView(){
  const names=supNames(),unvAll=purchases.filter(x=>x.verified===false),used=jobs.filter(j=>j.part&&['ok','delivered'].includes(j.status));
  const unk=[...new Set(used.filter(j=>!names.some(n=>kk(n)===kk(j.supplier))).map(j=>j.supplier||'(blank)'))];
  return `<div class="row"><button class="btn" style="margin:0 0 6px" onclick="purchaseForm()">+ New purchase</button><button class="btn l" style="margin:0 0 6px" onclick="returnForm()">Return to supplier</button></div><button class="chip" style="margin-bottom:8px" onclick="supplierForm()">+ Add supplier</button>
- ${unvAll.length?`<div class="box"><b>Waiting for stock verification (${unvAll.length})</b>${unvAll.map(p=>line(`${p.date.slice(5)} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+p.qty:''}`,`<button class="chip" onclick="verifyP('${p.id}')">✓ Received</button>`)).join('')}</div>`:''}${unk.length?`<div class="box"><b class="err">Parts used from suppliers with no purchase entry</b><p class="mute">${unk.map(esc).join(', ')}</p></div>`:''}
+ ${unvAll.length?`<div class="box"><b>Waiting for stock verification (${unvAll.length})</b>${unvAll.map(p=>line(`${esc(p.date.slice(5))} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+esc(p.qty):''}`,`<button class="chip" onclick="verifyP('${p.id}')">✓ Received</button>`)).join('')}</div>`:''}${unk.length?`<div class="box"><b class="err">Parts used from suppliers with no purchase entry</b><p class="mute">${unk.map(esc).join(', ')}</p></div>`:''}
  ${names.map(n=>{const p=purchases.filter(x=>kk(x.supplier)===kk(n)),sm=f=>p.reduce((a,x)=>a+(x[f]||0),0),bought=sm('amount'),paid=sm('paid'),ret=sm('returned'),rf=sm('refund'),u=used.filter(j=>kk(j.supplier)===kk(n)).reduce((a,j)=>a+(j.partCost||0),0),due=bought-ret-paid+rf;
  return `<div class="box"><div class="top"><b style="font-size:16px;color:var(--ink)">${esc(n)}</b><span><button class="chip" data-n="${esc(n)}" onclick="suppReport(this.dataset.n)">Report</button> <button class="chip" data-n="${esc(n)}" onclick="payForm(this.dataset.n)">Pay</button></span></div>
  <div class="kv" style="grid-template-columns:1fr auto">${rowKV('Purchased',money(bought))}${ret?rowKV('Returned',money(ret)):''}${rowKV('Used in jobs',money(u))}${rowKV('Stock in hand',money(bought-ret-u))}${rowKV('Paid',money(paid))}${rowKV(due<0?'Supplier credit':'Balance due',`<b style="color:${due>0?'var(--no)':'var(--ok)'}">${money(Math.abs(due))}</b>`)}</div>
  ${u>bought-ret?'<p class="err">Used more than purchased. Please check entries.</p>':''}${p.some(x=>x.verified===false)?'<p class="mute" style="color:var(--warn)">Some purchases are not verified yet</p>':''}</div>`}).join('')||'<p class="empty">No purchases yet</p>'}
- ${purchases.length?`<div class="box"><b>Recent entries</b>${[...purchases].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(p=>line(`${p.date} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+p.qty:''} ${vbtn(p)}`,p.kind==='return'?'Return '+money(p.returned):p.amount?money(p.amount):'Paid '+money(p.paid))).join('')}</div>`:''}`;
+ ${purchases.length?`<div class="box"><b>Recent entries</b>${[...purchases].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(p=>line(`${esc(p.date)} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+esc(p.qty):''} ${vbtn(p)}`,p.kind==='return'?'Return '+money(p.returned):p.amount?money(p.amount):'Paid '+money(p.paid))).join('')}</div>`:''}`;
 }
 const purchaseForm=()=>ask('New purchase',[{k:'supplier',l:'Supplier',list:'sups',req:1},{k:'part',l:'Part',req:1},{k:'qty',l:'Quantity',t:'number',v:1},{k:'amount',l:'Total amount ₹',t:'number',req:1},{k:'paid',l:'Paid now ₹',t:'number',v:0},{k:'mode',l:'Paid via',o:MODES}],v=>addPurchase({date:today(),supplier:v.supplier.trim(),part:v.part,qty:Number(v.qty)||0,amount:Number(v.amount)||0,paid:Number(v.paid)||0,verified:false,mode:v.mode,by:me.uid}));
 const payForm=n=>ask('Pay '+n,[{k:'paid',l:'Amount paid ₹',t:'number',req:1},{k:'mode',l:'Paid via',o:MODES}],v=>addPurchase({date:today(),supplier:n,part:'Payment',qty:0,amount:0,paid:Number(v.paid)||0,mode:v.mode,by:me.uid}));
@@ -247,7 +250,7 @@ function suppReport(n,mon){
  $('#mbody').innerHTML=`<div id="rep"><h3 style="margin:0">${esc(n)}: ${full?'full account statement':'monthly report'}</h3>
  ${full?'':`<label>Month</label><input type="month" value="${mon}" data-n="${esc(n)}" onchange="suppReport(this.dataset.n,this.value)">`}
  <div class="kv" style="grid-template-columns:1fr auto">${rowKV('Purchased',money(sm('amount')))}${rowKV('Returned',money(sm('returned')))}${rowKV('Paid',money(sm('paid')))}${rowKV('Refund received',money(sm('refund')))}${rowKV('Parts used in jobs',money(used.reduce((t,j)=>t+(j.partCost||0),0)))}${rowKV('Balance '+(run<0?'(supplier credit)':'due'),`<b>${money(Math.abs(run))}</b>`)}</div>
- <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th align="left">Date</th><th align="left">Type</th><th align="left">Part</th><th align="right">Amount</th><th align="right">Balance</th></tr>${m.map(x=>`<tr><td style="padding:4px 6px 4px 0">${x.date.slice(2)}</td><td>${typ(x)}</td><td>${esc(x.part)}${x.qty?' ×'+x.qty:''}</td><td style="text-align:right">${money(val(x))}</td><td style="text-align:right">${money(x.run)}</td></tr>`).join('')||'<tr><td colspan="5">No entries</td></tr>'}</table></div></div>
+ <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th align="left">Date</th><th align="left">Type</th><th align="left">Part</th><th align="right">Amount</th><th align="right">Balance</th></tr>${m.map(x=>`<tr><td style="padding:4px 6px 4px 0">${esc(x.date.slice(2))}</td><td>${typ(x)}</td><td>${esc(x.part)}${x.qty?' ×'+esc(x.qty):''}</td><td style="text-align:right">${money(val(x))}</td><td style="text-align:right">${money(x.run)}</td></tr>`).join('')||'<tr><td colspan="5">No entries</td></tr>'}</table></div></div>
  <button class="btn" onclick="printRep()">Print</button>${full?'':`<button class="btn l" data-n="${esc(n)}" onclick="suppReport(this.dataset.n,'all')">Full statement</button>`}<button class="btn l" onclick="closeM()">Close</button>`}
 function printRep(){const w=window.open('','_blank');if(!w)return alert('Please allow pop-ups to print');w.document.write(`<html><head><meta charset="utf-8"><title>Supplier report</title><style>body{font:14px sans-serif;padding:12px}.kv{display:grid;grid-template-columns:1fr auto;gap:2px 8px}.kv span{color:#555}input,label{display:none}td{border-bottom:1px solid #ddd;padding:4px}</style></head><body>${$('#rep').innerHTML}<script>onload=()=>print()<\/script></body></html>`);w.document.close()}
 /* ---------- Reports ---------- */
@@ -265,7 +268,7 @@ function dailyView(){
  if(!L)return h+'<p class="empty">Loading report...</p>';
  const on=t=>dayOf(t)===d,cr=L.filter(j=>on(j.createdAt)),dv=L.filter(j=>j.status==='delivered'&&on(j.deliveredAt)),dn=L.filter(j=>on(j.doneAt)&&j.status!=='cancelled'),cn=L.filter(j=>j.status==='cancelled'&&on(j.cancelledAt));
  const sum=(a,f)=>a.reduce((t,j)=>t+(f(j)||0),0),bal=m=>sum(dv.filter(j=>j.mode===m),j=>Math.max(0,(j.received||0)-(j.advance||0)));
- const adv=sum(cr,j=>j.advance),cash=bal('Cash')+adv,upi=bal('UPI'),card=bal('Card'),rev=sum(dv,j=>j.received),parts=sum(dv,j=>j.partCost),short=sum(dv,j=>Math.max(0,(j.amount||0)-(j.received||0)));
+ const cash=bal('Cash')+advBy(cr,'Cash'),upi=bal('UPI')+advBy(cr,'UPI'),card=bal('Card')+advBy(cr,'Card'),rev=sum(dv,j=>j.received),parts=sum(dv,j=>j.partCost),short=sum(dv,j=>Math.max(0,(j.amount||0)-(j.received||0)));
  const okN=dn.filter(j=>!j.reason).length,noN=dn.length-okN,pend=jobs.filter(j=>['received','repair'].includes(j.status)).length,ready=jobs.filter(j=>['ok','no'].includes(j.status)).length;
  const T={},M={};dn.forEach(j=>{const k=j.techName||'Unknown';T[k]=T[k]||[0,0];T[k][j.reason?1:0]++});
  cr.forEach(j=>{const k=j.byName||'Unknown';M[k]=M[k]||[0,0];M[k][0]++});dv.forEach(j=>{const k=j.deliveredBy||'Unknown';M[k]=M[k]||[0,0];M[k][1]++});
@@ -298,7 +301,9 @@ async function exportJobs(){try{const m=$('#bk_m').value,L=await fetchRange(...m
  dl(`jobs-${m}.csv`,csv([['Receipt','Date','Name','Mobile','Model','Problem','Estimate','Advance','Received','Mode','Status','Technician','Part','Supplier','Part cost','Delivered on','Reason']].concat(L.sort((a,b)=>a.no-b.no).map(j=>[pv(j.no),f(j.createdAt),j.name,j.mobile,j.model,j.problem,j.amount,j.advance,j.received,j.mode,j.status,j.techName,j.part,j.supplier,j.partCost,f(j.deliveredAt),j.reason]))))}catch(e){alert('Export failed: '+e.message)}}
 const exportSupp=()=>dl('suppliers.csv',csv([['Date','Supplier','Type','Part','Qty','Amount','Returned','Paid','Refund','Mode']].concat([...purchases].sort((a,b)=>a.date.localeCompare(b.date)).map(p=>[p.date,p.supplier,p.kind==='return'?'Return':p.part==='Payment'?'Payment':'Purchase',p.part,p.qty,p.amount,p.returned,p.paid,p.refund,p.mode]))));
 /* ---------- v3 helpers ---------- */
+const cleanMob=m=>{let d=String(m||'').replace(/\D/g,'');if(d.length===12&&d.startsWith('91'))d=d.slice(2);if(d.length===11&&d.startsWith('0'))d=d.slice(1);return /^[6-9]\d{9}$/.test(d)?d:''};
 const parseEst=r=>{r=String(r||'').trim();return /^\d+(\.\d+)?$/.test(r)?{amount:Number(r),estText:''}:{amount:0,estText:r}};
+const advBy=(a,m)=>a.filter(j=>(j.advMode||'Cash')===m).reduce((t,j)=>t+(j.advance||0),0);
 const est=j=>j.amount?money(j.amount):(j.estText||'-');
 const verifyP=id=>{if(confirm('Confirm this stock was received from the supplier?'))verifyPurchase(id)};
 const vbtn=p=>p.verified===false?`<button class="chip" onclick="verifyP('${p.id}')">✓ Received</button>`:p.verified===true?'<span class="mute">✓ verified</span>':'';
@@ -344,7 +349,8 @@ const userBtn=()=>`<button class="chip" onclick="auth.signOut()">Sign out</butto
 function loginView(msg){$('#app').innerHTML=`<main class="gate"><div class="box"><div class="logo big">B</div><h2>Best Mobile Repairing</h2><p class="mute">Repair job management</p>
  ${mode==='up'?'<label>Full name</label><input id="nm">':''}<label>Email</label><input id="em" type="email" autocomplete="username"><label>Password</label><input id="pw" type="password" autocomplete="current-password">
  <p class="err">${esc(msg||'')}</p><button class="btn full" onclick="${mode==='up'?'signup()':'login()'}">${mode==='up'?'Request access':'Sign in'}</button>
- <button class="btn l full" onclick="mode='${mode==='up'?'in':'up'}';loginView()">${mode==='up'?'I already have an account':'New staff? Create account'}</button></div></main>`}
+ <button class="btn l full" onclick="mode='${mode==='up'?'in':'up'}';loginView()">${mode==='up'?'I already have an account':'New staff? Create account'}</button>${mode==='up'?'':'<button class="btn l full" onclick="resetPw()">Forgot password?</button>'}</div></main>`}
+async function resetPw(){const e=$('#em').value.trim();if(!e)return loginView('Type your email above, then press Forgot password.');try{await auth.sendPasswordResetEmail(e);loginView('Password reset link sent to '+e+'. Check your inbox (and spam).')}catch(x){loginView('Could not send reset email: '+x.message)}}
 async function login(){try{await auth.signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value)}catch(e){loginView('Sign-in failed. Check email and password.')}}
 async function signup(){window._nm=($('#nm').value||'').trim();try{await auth.createUserWithEmailAndPassword($('#em').value.trim(),$('#pw').value)}catch(e){loginView('Could not create account: '+e.message)}}
 let sub2=[];
@@ -352,10 +358,14 @@ function listen(){sub2.forEach(f=>f());sub2=[];
  if(!CAN[me.role])return render();
  sub2.push(db.collection('suppliers').onSnapshot(s=>{suppliers=s.docs.map(x=>x.data().name);render()}));
  sub2.push(db.collection('meta').doc('settings').onSnapshot(s=>{settings=s.exists?s.data():{};render()}));
- const jq=me.role==='technician'?db.collection('jobs').where('status','in',['received','repair','ok','no']):db.collection('jobs').orderBy('no','desc').limit(200);
- sub2.push(jq.onSnapshot(s=>{jobs=s.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>b.no-a.no);render();if(isMgr())cleanup()}));
+ // All open jobs (never cut off) + the latest 200 for history, merged.
+ let jOpen=[],jRecent=[];const mergeJobs=()=>{const m={};jRecent.forEach(j=>m[j.id]=j);jOpen.forEach(j=>m[j.id]=j);jobs=Object.values(m).sort((a,b)=>b.no-a.no);render();if(isMgr())cleanup()};
+ const snap=s=>s.docs.map(x=>({id:x.id,...x.data()}));
+ sub2.push(db.collection('jobs').where('status','in',['received','repair','ok','no']).onSnapshot(s=>{jOpen=snap(s);mergeJobs()}));
+ if(isMgr())sub2.push(db.collection('jobs').orderBy('no','desc').limit(200).onSnapshot(s=>{jRecent=snap(s);mergeJobs()}));
  if(isMgr()){sub2.push(db.collection('users').onSnapshot(s=>{staff=s.docs.map(x=>({id:x.id,...x.data()}));render()}));
-  ['entries','purchases','closes'].forEach(c=>sub2.push(db.collection(c).limit(500).onSnapshot(s=>{const a=s.docs.map(x=>({id:x.id,...x.data()}));if(c==='entries')entries=a;else if(c==='purchases')purchases=a;else closes=a;render()})))}
+  // Purchases: all of them (supplier balances need full history). Entries/closes: newest 1000 by date.
+  ['entries','purchases','closes'].forEach(c=>sub2.push((c==='purchases'?db.collection(c):db.collection(c).orderBy('date','desc').limit(1000)).onSnapshot(s=>{const a=s.docs.map(x=>({id:x.id,...x.data()}));if(c==='entries')entries=a;else if(c==='purchases')purchases=a;else closes=a;render()})))}
  render()}
 auth.onAuthStateChanged(async u=>{
  unsubs.forEach(f=>f());unsubs=[];sub2.forEach(f=>f());sub2=[];
