@@ -56,6 +56,7 @@ let supDocs=[],supSynced=0,settings={},me=null,jobs=[],staff=[],entries=[],purch
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pv=n=>'R-'+String(Number(n)||0).padStart(4,'0'),money=n=>'₹'+(Number(n)||0),cap=s=>s[0].toUpperCase()+s.slice(1);
+const isAdm=()=>me&&me.role==='admin';
 const isMgr=()=>me&&['admin','manager'].includes(me.role);
 const sameDay=t=>t&&t.toDate&&t.toDate().toDateString()===new Date().toDateString();
 const rowKV=(k,v)=>v?`<span>${k}</span><div>${v}</div>`:'';
@@ -96,7 +97,7 @@ function jobCard(j){
  return `<div class="box job s-${j.status}"><div class="top"><b>${pv(j.no)}${j.direct?' · Direct':''}</b><span class="badge">${esc(ST[j.status]||j.status)}</span></div>
  <h3>${esc(j.name)}</h3><div class="mute">${esc(j.model)} · ${esc(j.problem)}</div>
  <div class="kv">${rowKV('Mobile',`<a href="tel:${esc(j.mobile)}" style="color:var(--acc)">${esc(j.mobile)}</a>`)}${rowKV('Estimate',esc(est(j))+(j.advance?` (advance ${money(j.advance)}${j.advMode&&j.advMode!=='Cash'?' by '+esc(j.advMode):''})`:''))}${rowKV('Accessories',esc(j.other))}${rowKV('Technician',esc(j.techName||(t&&t.name)||''))}
- ${rowKV('Part',j.part&&`${esc(j.part)} (${esc(j.supplier||'-')})${isMgr()?' · cost '+money(j.partCost):''}`)}${rowKV('Reason',esc(j.reason))}
+ ${rowKV('Part',j.part&&`${esc(j.part)} (${esc(j.supplier||'-')})${isAdm()?' · cost '+money(j.partCost):''}`)}${rowKV('Reason',esc(j.reason))}
  ${j.status==='delivered'?rowKV('Paid',`${money(j.received)} via ${esc(j.mode)}${shortOf(j)?` <span class="mute">(discount ${money(shortOf(j))})</span>`:''}`)+(j.due>0?rowKV('Udhaar',`<b style="color:var(--no)">${money(j.due)} pending</b>`):j.credit?rowKV('Udhaar',`<span style="color:var(--ok)">cleared</span>`):''):''}</div>
  ${j.photos&&j.photos.length?`<div class="row">${j.photos.filter(x=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x)).map(x=>`<img src="${x}" style="max-width:48%;border-radius:8px">`).join('')}</div>`:''}
  ${isMgr()&&j.due>0?`<button class="btn g" onclick="collectDue('${j.id}')">Collect udhaar</button>`:''}${acts}${me.role==='admin'&&!['delivered','cancelled'].includes(j.status)?`<button class="btn l" onclick="cancelJob('${j.id}')">Cancel job</button>`:''}${isMgr()&&j.status!=='cancelled'?extraBtns(j):''}</div>`;
@@ -161,7 +162,7 @@ function overView(){
  const old=jobs.filter(j=>['ok','no'].includes(j.status)&&j.updatedAt&&Date.now()-j.updatedAt.toDate()>15*864e5);
  const tech={};jobs.filter(j=>j.tech&&['ok','delivered'].includes(j.status)).forEach(j=>{const k=j.techName||(staff.find(s=>s.id===j.tech)||{}).name||'Unknown';tech[k]=(tech[k]||0)+1});
  const card=(l,v)=>`<div class="box"><span>${l}</span><b>${v}</b></div>`;
- return `<div class="grid">${card('Pending',c('received')+c('repair'))}${card('Ready for delivery',c('ok')+c('no'))}${card("Today's collection",money(earn))}${card("Today's profit",money(earn+cred-cost))}</div>${(()=>{const d=jobs.filter(j=>j.due>0);return d.length?`<div class="box" onclick="rview='udhaar';render()" style="cursor:pointer"><div class="top"><span>Udhaar pending (${d.length})</span><b style="color:var(--no);font-size:18px">${money(d.reduce((t,j)=>t+j.due,0))}</b></div></div>`:''})()}
+ return `<div class="grid">${card('Pending',c('received')+c('repair'))}${card('Ready for delivery',c('ok')+c('no'))}${card("Today's collection",money(earn))}${isAdm()?card("Today's profit",money(earn+cred-cost)):card('Delivered today',td.length)}</div>${(()=>{const d=jobs.filter(j=>j.due>0);return d.length?`<div class="box" onclick="rview='udhaar';render()" style="cursor:pointer"><div class="top"><span>Udhaar pending (${d.length})</span><b style="color:var(--no);font-size:18px">${money(d.reduce((t,j)=>t+j.due,0))}</b></div></div>`:''})()}
  ${old.length?`<div class="box"><b class="err">Not collected for 15+ days (${old.length})</b><p class="mute">${old.map(j=>pv(j.no)+' '+esc(j.name)).join(', ')}</p></div>`:''}
  <div class="box"><b>Technician performance</b>${Object.entries(tech).map(([id,n])=>`<div class="top" style="margin-top:8px"><span>${esc(id)}</span><b>${n} jobs</b></div>`).join('')||'<p class="mute">No completed jobs yet</p>'}</div>`;
 }
@@ -220,8 +221,9 @@ function dayFigures(d){
  const bal=m=>dj.filter(j=>j.mode===m).reduce((a,j)=>a+Math.max(0,(j.received||0)-(j.advance||0)),0);
  const en=entries.filter(e=>e.date===d),pu=purchases.filter(p=>p.date===d&&p.paid>0),rf=purchases.filter(p=>p.date===d&&p.refund>0),rfm=m=>rf.filter(p=>p.mode===m).reduce((a,p)=>a+p.refund,0);
  const inc=m=>en.filter(e=>e.kind==='income'&&e.mode===m).reduce((a,e)=>a+e.amount,0);
+ const g={del:bal('Cash'),adv:adv('Cash'),ud:en.filter(e=>e.tag==='udhaar'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0),rf:rfm('Cash'),exp:en.filter(e=>e.kind==='expense'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0),sup:pu.filter(p=>p.mode==='Cash').reduce((a,p)=>a+p.paid,0)};g.inc=inc('Cash')-g.ud;
  const out=en.filter(e=>e.kind==='expense'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0)+pu.filter(p=>p.mode==='Cash').reduce((a,p)=>a+p.paid,0);
- return {en,pu,rf,cashIn:bal('Cash')+adv('Cash')+inc('Cash')+rfm('Cash'),upi:bal('UPI')+adv('UPI')+inc('UPI')+rfm('UPI'),card:bal('Card')+adv('Card')+inc('Card')+rfm('Card'),cashOut:out};
+ return {en,pu,rf,cashIn:bal('Cash')+adv('Cash')+inc('Cash')+rfm('Cash'),upi:bal('UPI')+adv('UPI')+inc('UPI')+rfm('UPI'),card:bal('Card')+adv('Card')+inc('Card')+rfm('Card'),cashOut:out,g};
 }
 let cdate=null;
 function closeView(){
@@ -231,7 +233,8 @@ function closeView(){
  return `<div class="box"><label style="margin-top:0">Date</label><input type="date" value="${d}" max="${today()}" onchange="cdate=this.value;render()"></div>
  <div class="box"><h2>Cash drawer ${cl?'<span class="badge s-delivered">Closed</span>':''}</h2>
  <label>Opening cash ₹</label><input id="c_open" type="number" value="${open}" ${cl?'disabled':''} oninput="upClose()">
- ${line('Cash from jobs &amp; advances',money(f.cashIn))}<p class="mute" style="margin:-4px 0 6px">Includes advances paid in cash.</p>${line('Cash paid out (expenses, suppliers)','− '+money(f.cashOut))}${line('Expected in drawer',`<span id="c_exp">${money(exp)}</span>`)}
+ <p class="mute" style="margin:8px 0 2px">Cash in</p>${line('Phones delivered (cash)','+ '+money(f.g.del))}${line('Advances (cash)','+ '+money(f.g.adv))}${line('Udhaar received (cash)','+ '+money(f.g.ud))}${f.g.inc?line('Other income (cash)','+ '+money(f.g.inc)):''}${f.g.rf?line('Supplier refunds (cash)','+ '+money(f.g.rf)):''}
+ <p class="mute" style="margin:8px 0 2px">Cash out</p>${line('Expenses (cash)','− '+money(f.g.exp))}${line('Supplier payments (cash)','− '+money(f.g.sup))}${line('Expected in drawer',`<span id="c_exp">${money(exp)}</span>`)}
  <label>Counted cash ₹</label><input id="c_cnt" type="number" value="${cl?cl.counted:''}" ${cl?'disabled':''} oninput="upClose()">
  <div class="top" style="margin-top:10px"><span>Difference</span><b id="c_diff">${cl?diffTxt(cl.counted-exp):'-'}</b></div>
  ${cl?'':`<button class="btn full" onclick="closeDay()">Close day</button>`}${cl&&me.role==='admin'?`<button class="btn l full" onclick="delClose('${d}')">Reopen day (admin)</button>`:''}</div>
@@ -307,7 +310,7 @@ function rangeJobs(key,r,fn){
  const m={};RC[key].forEach(j=>m[j.id]=j);jobs.forEach(j=>m[j.id]=j);return Object.values(m)}
 function withHist(a){if(!isMgr()||!/^\d{10}$/.test(q))return a;if(!HC[q]){HC[q]=[];jobsByMobile(q).then(r=>{HC[q]=r;render()}).catch(()=>{})}const ids=new Set(a.map(x=>x.id));return a.concat(HC[q].filter(x=>!ids.has(x.id)))}
 const tbl=(h,rows)=>`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr>${h.map(x=>`<th align="left" style="color:var(--mute);font-weight:500;padding:4px 8px 4px 0">${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td style="padding:6px 8px 6px 0;border-top:1px solid var(--line)">${c}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${h.length}" class="mute">No data</td></tr>`}</table></div>`;
-function dashView(){return `<div class="row scroll">${[['over','Overview'],['udhaar','Udhaar'],['day','Daily'],['staffr','Staff']].map(([k,l])=>`<button class="chip ${rview===k?'on':''}" onclick="rview='${k}';render()">${l}</button>`).join('')}<button class="chip" onclick="for(const k in RC)delete RC[k];render()">Refresh</button></div>`+({over:overView,udhaar:udhaarView,day:dailyView,staffr:staffReport}[rview])()}
+function dashView(){return `<div class="row scroll">${[['over','Overview'],['udhaar','Udhaar'],['day','Daily'],['mon','Monthly'],['pend','Pending'],['staffr','Staff']].map(([k,l])=>`<button class="chip ${rview===k?'on':''}" onclick="rview='${k}';render()">${l}</button>`).join('')}<button class="chip" onclick="for(const k in RC)delete RC[k];render()">Refresh</button></div>`+({over:overView,udhaar:udhaarView,day:dailyView,mon:monthView,pend:pendView,staffr:staffReport}[rview])()}
 function dailyView(){
  const d=rdate||(rdate=today()),L=rangeJobs('d'+d,dayRange(d));
  const h=`<div class="box"><label style="margin-top:0">Date</label><input type="date" value="${d}" max="${today()}" onchange="rdate=this.value;render()"></div>`;
@@ -319,17 +322,60 @@ function dailyView(){
  const okN=dn.filter(j=>!j.reason).length,noN=dn.length-okN,pend=jobs.filter(j=>['received','repair'].includes(j.status)).length,ready=jobs.filter(j=>['ok','no'].includes(j.status)).length;
  const T={},M={};dn.forEach(j=>{const k=j.techName||'Unknown';T[k]=T[k]||[0,0];T[k][j.reason?1:0]++});
  cr.forEach(j=>{const k=j.byName||'Unknown';M[k]=M[k]||[0,0];M[k][0]++});dv.forEach(j=>{const k=j.deliveredBy||'Unknown';M[k]=M[k]||[0,0];M[k][1]++});
- const txt=`Best Mobile Repairing - daily report ${d}\nNew jobs: ${cr.length}\nRepaired: ${okN}, Cannot repair: ${noN}\nDelivered: ${dv.length}, Cancelled: ${cn.length}\nCollection: Cash ${money(cash)}, UPI ${money(upi)}, Card ${money(card)} (Total ${money(cash+upi+card)})\nParts cost: ${money(parts)}, Profit: ${money(rev-parts)}\nDiscounts: ${money(short)}\nUdhaar given: ${money(udOut)}, Udhaar received: ${money(udIn)}\nStill pending: ${pend}, Ready to collect: ${ready}`;
+ const txt=`Best Mobile Repairing - daily report ${d}\nNew jobs: ${cr.length}\nRepaired: ${okN}, Cannot repair: ${noN}\nDelivered: ${dv.length}, Cancelled: ${cn.length}\nCollection: Cash ${money(cash)}, UPI ${money(upi)}, Card ${money(card)} (Total ${money(cash+upi+card)})${isAdm()?`\nParts cost: ${money(parts)}, Profit: ${money(rev-parts)}`:''}\nDiscounts: ${money(short)}\nUdhaar given: ${money(udOut)}, Udhaar received: ${money(udIn)}\nStill pending: ${pend}, Ready to collect: ${ready}`;
  const c2=(l,v)=>`<div class="box"><span>${l}</span><b>${v}</b></div>`;
  return h+`<div id="rep"><h3 style="margin:4px 0">Daily report ${d}</h3><div class="grid">${c2('New jobs',cr.length)}${c2('Repaired',okN)}${c2('Delivered',dv.length)}${c2('Cancelled',cn.length)}</div>
  <div class="box"><b>Collection</b>${line('Cash (incl. advances)',money(cash))}${line('UPI',money(upi))}${line('Card',money(card))}${line('Total',money(cash+upi+card))}</div>
- <div class="box"><b>Profit</b>${line('Delivered value',money(rev))}${line('Parts cost','− '+money(parts))}${line('Profit',money(rev-parts),'var(--ok)')}${line('Discounts',money(short),short?'var(--no)':'')}</div>
+ ${isAdm()?`<div class="box"><b>Profit</b>${line('Delivered value',money(rev))}${line('Parts cost','− '+money(parts))}${line('Profit',money(rev-parts),'var(--ok)')}${line('Discounts',money(short),short?'var(--no)':'')}</div>`:`<div class="box">${line('Discounts',money(short),short?'var(--no)':'')}</div>`}
+ ${handsetBox(L,d)}
  <div class="box"><b>Udhaar</b>${line('Given on udhaar today',money(udOut),udOut?'var(--no)':'')}${line('Udhaar received today (in collection above)',money(udIn),udIn?'var(--ok)':'')}${line('Total udhaar pending (now)',money(jobs.filter(j=>j.due>0).reduce((t,j)=>t+j.due,0)))}</div>
  <div class="box"><b>By technician</b>${tbl(['Name','Repaired','Cannot'],Object.entries(T).map(([k,v])=>[esc(k),v[0],v[1]]))}</div>
  <div class="box"><b>By manager</b>${tbl(['Name','Jobs created','Delivered'],Object.entries(M).map(([k,v])=>[esc(k),v[0],v[1]]))}</div>
  <div class="box">${line('Still pending (now)',pend)}${line('Ready to collect (now)',ready)}</div></div>
- <a class="btn g" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Share on WhatsApp</a><button class="btn l" onclick="printRep()">Print</button>`;
+ <a class="btn g" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Share on WhatsApp</a><button class="btn l" onclick="printRep()">Print</button>${csvBox()}`;
 }
+/* ---------- Owner reports ---------- */
+// Every money movement of one day, one row per handset.
+function dayRows(L,d){const on=t=>dayOf(t)===d,r=[],byId={};L.forEach(j=>byId[j.id]=j);jobs.forEach(j=>byId[j.id]=byId[j.id]||j);
+ const pay=(m,a)=>({cash:m==='Cash'?a:0,upi:m==='UPI'?a:0,card:m==='Card'?a:0});
+ L.filter(j=>j.advance>0&&on(j.createdAt)&&j.status!=='cancelled').forEach(j=>r.push({d,j,type:'Advance ('+(j.advMode||'Cash')+')',bill:0,...pay(j.advMode||'Cash',j.advance),ud:0,parts:0}));
+ L.filter(j=>j.status==='delivered'&&on(j.deliveredAt)).forEach(j=>r.push({d,j,type:'Delivered',bill:billOf(j),...pay(j.mode,Math.max(0,(j.received||0)-(j.advance||0))),ud:j.credit||0,parts:j.partCost||0,val:(j.received||0)+(j.credit||0)}));
+ entries.filter(e=>e.tag==='udhaar'&&e.date===d).forEach(e=>r.push({d,j:byId[e.job]||{name:e.note,model:'',no:0},type:'Udhaar received',bill:0,...pay(e.mode,e.amount),ud:0,parts:0}));
+ return r}
+const rowSum=(r,f)=>r.reduce((t,x)=>t+(x[f]||0),0);
+const tblS=(h,r)=>tbl(h,r).replace('font-size:14px','font-size:12px').replace(/padding:6px 8px 6px 0/g,'padding:5px 5px 5px 0');
+function handsetBox(L,d){const r=dayRows(L,d),A=isAdm();
+ return `<div class="box"><b>Handset-wise money (${r.length})</b>${tblS(['Phone','Type','Bill','Cash','UPI','Card','Udhaar',...(A?['Parts']:[])],r.map(x=>[`${x.j.no?pv(x.j.no):''} ${esc(x.j.model)}<br><span class="mute">${esc(x.j.name)}</span>`,esc(x.type),x.bill?money(x.bill):'',x.cash?money(x.cash):'',x.upi?money(x.upi):'',x.card?money(x.card):'',x.ud?money(x.ud):'',...(A?[x.parts?money(x.parts):'']:[])]).concat(r.length?[['<b>Total</b>','',money(rowSum(r,'bill')),money(rowSum(r,'cash')),money(rowSum(r,'upi')),money(rowSum(r,'card')),money(rowSum(r,'ud')),...(A?[money(rowSum(r,'parts'))]:[])]]:[]))}</div>`}
+const csvBox=()=>`<div class="box"><b>Download report (Excel / CSV)</b><div class="row"><div><label>From</label><input type="date" id="cv_f" value="${today().slice(0,8)}01" max="${today()}"></div><div><label>To</label><input type="date" id="cv_t" value="${today()}" max="${today()}"></div></div><button class="btn full" onclick="dlRange()">Download</button></div>`;
+async function dlRange(){const f=$('#cv_f').value,t=$('#cv_t').value;if(!f||!t||f>t)return alert('Choose a correct From and To date');
+ try{const L=await fetchRange(dayRange(f)[0],dayRange(t)[1]),A=isAdm(),out=[['Date','Receipt','Customer','Mobile','Model','Problem','Type','Bill','Cash','UPI','Card','Udhaar',...(A?['Parts cost','Profit']:[]),'Technician']];
+  for(let d=f;d<=t;d=new Date(new Date(d+'T00:00:00').getTime()+36e6*3).toLocaleDateString('en-CA'))dayRows(L,d).forEach(x=>out.push([d,x.j.no?pv(x.j.no):'',x.j.name,x.j.mobile,x.j.model,x.j.problem,x.type,x.bill,x.cash,x.upi,x.card,x.ud,...(A?[x.parts,x.type==='Delivered'?(x.val||0)-x.parts:'']:[]),x.j.techName]));
+  dl(`report-${f}-to-${t}.csv`,csv(out))}catch(e){alert('Download failed: '+e.message)}}
+const prevMon=m=>{const [y,mo]=m.split('-').map(Number);return new Date(y,mo-2,15).toLocaleDateString('en-CA').slice(0,7)};
+function monStats(L,m){const days=[],[a,b]=monRange(m);for(let t=new Date(a);t<b;t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1)){const d=t.toLocaleDateString('en-CA');if(d>today())break;
+  const r=dayRows(L,d),coll=rowSum(r,'cash')+rowSum(r,'upi')+rowSum(r,'card'),val=rowSum(r,'val'),parts=rowSum(r,'parts');
+  days.push({d,coll,val,parts,profit:val-parts,inJobs:L.filter(j=>dayOf(j.createdAt)===d).length,del:r.filter(x=>x.type==='Delivered').length})}
+ const T={};['coll','val','parts','profit','inJobs','del'].forEach(k=>T[k]=days.reduce((t,x)=>t+x[k],0));return {days,T}}
+function monthView(){
+ const m=rmon||(rmon=today().slice(0,7)),pm=prevMon(m),L=rangeJobs('m'+m,monRange(m)),P=rangeJobs('m'+pm,monRange(pm)),A=isAdm();
+ const h=`<div class="box"><label style="margin-top:0">Month</label><input type="month" value="${m}" max="${today().slice(0,7)}" onchange="rmon=this.value;render()"></div>`;
+ if(!L||!P)return h+'<p class="empty">Loading report...</p>';
+ const S=monStats(L,m),Q=monStats(P,pm).T,T=S.T,chg=(a,b)=>b?` <span class="mute" style="font-size:12px">(${a>=b?'▲':'▼'} ${Math.abs(Math.round((a-b)*100/b))}% vs ${pm.slice(5)}/${pm.slice(2,4)})</span>`:'';
+ const cmp=(l,k,f=money)=>line(l+chg(T[k],Q[k]),f(T[k]));
+ const ms=L.filter(j=>dayOf(j.createdAt).startsWith(m)),top=f=>{const c={};ms.forEach(j=>{const k=kk(j[f]);if(k)(c[k]=c[k]||[String(j[f]).trim(),0])[1]++});return Object.values(c).sort((a,b)=>b[1]-a[1]).slice(0,5)};
+ return h+`<div id="rep"><h3 style="margin:4px 0">Monthly summary ${m}</h3>
+ <div class="box"><b>Month total</b>${cmp('Collection (Cash+UPI+Card)','coll')}${A?cmp('Delivered value','val')+cmp('Parts cost','parts')+cmp('Profit','profit'):''}${cmp('New jobs','inJobs',x=>x)}${cmp('Delivered','del',x=>x)}</div>
+ <div class="box"><b>Day-wise</b>${tbl(['Date','Jobs','Delivered','Collection',...(A?['Parts','Profit']:[])],[...S.days].reverse().filter(x=>x.inJobs||x.del||x.coll).map(x=>[x.d.slice(8)+'/'+x.d.slice(5,7),x.inJobs,x.del,money(x.coll),...(A?[money(x.parts),money(x.profit)]:[])]))}</div>
+ <div class="box"><b>Top models</b>${tbl(['Model','Jobs'],top('model').map(([k,n])=>[esc(k),n]))}</div>
+ <div class="box"><b>Top problems</b>${tbl(['Problem','Jobs'],top('problem').map(([k,n])=>[esc(k),n]))}</div></div>
+ <button class="btn l" onclick="printRep()">Print</button>${csvBox()}`}
+function pendView(){
+ const age=t=>t&&t.toDate?Math.floor((Date.now()-t.toDate())/864e5):0,B=[[15,'15+ days'],[7,'7-14 days'],[3,'3-6 days'],[0,'0-2 days']],bk=n=>B.find(([x])=>n>=x)[1];
+ const grp=(list,when)=>{const L=list.map(j=>({j,n:age(when(j))})).sort((a,b)=>b.n-a.n),c={};L.forEach(x=>c[bk(x.n)]=(c[bk(x.n)]||0)+1);
+  return `<div class="grid" style="grid-template-columns:repeat(4,1fr)">${[...B].reverse().map(([x,l])=>`<div class="box" style="padding:10px"><span>${l}</span><b style="font-size:20px;color:${x>=15?'var(--no)':x>=7?'var(--warn)':'var(--ink)'}">${c[l]||0}</b></div>`).join('')}</div>
+  ${L.filter(x=>x.n>=3).map(x=>line(`${pv(x.j.no)} · ${esc(x.j.model)}<br><span class="mute">${esc(x.j.name)} · ${esc(x.j.techName||ST[x.j.status]||'')}</span>`,`<span style="color:${x.n>=15?'var(--no)':x.n>=7?'var(--warn)':'var(--ink)'}">${x.n} days</span>`)).join('')}`};
+ return `<div class="box"><b>In shop, not repaired yet</b>${grp(jobs.filter(j=>['received','repair'].includes(j.status)),j=>j.createdAt)}</div>
+ <div class="box"><b>Ready, customer has not collected</b>${grp(jobs.filter(j=>['ok','no'].includes(j.status)),j=>j.doneAt||j.updatedAt)}</div>`}
 function staffReport(){
  const m=rmon||(rmon=today().slice(0,7)),L=rangeJobs('m'+m,monRange(m));
  const h=`<div class="box"><label style="margin-top:0">Month</label><input type="month" value="${m}" max="${today().slice(0,7)}" onchange="rmon=this.value;render()"></div>`;
@@ -338,7 +384,7 @@ function staffReport(){
  L.filter(j=>inM(j.doneAt)&&j.status!=='cancelled').forEach(j=>{const k=j.techName||'Unknown',t=T[k]=T[k]||{ok:0,no:0,rev:0,hrs:0,n:0};if(j.reason)t.no++;else{t.ok++;t.rev+=j.status==='delivered'?(j.received||0):0}if(j.createdAt&&j.createdAt.toDate&&j.doneAt&&j.doneAt.toDate){t.hrs+=(j.doneAt.toDate()-j.createdAt.toDate())/36e5;t.n++}});
  const mk=k=>M[k]=M[k]||{c:0,d:0,cash:0};
  L.filter(j=>inM(j.createdAt)).forEach(j=>mk(j.byName||'Unknown').c++);L.filter(j=>j.status==='delivered'&&inM(j.deliveredAt)).forEach(j=>{const x=mk(j.deliveredBy||'Unknown');x.d++;x.cash+=j.received||0});
- return h+`<div id="rep"><h3 style="margin:4px 0">Staff report ${m}</h3><div class="box"><b>Technicians</b>${tbl(['Name','Repaired','Cannot','Revenue','Avg time'],Object.entries(T).map(([k,t])=>[esc(k),t.ok,t.no,money(t.rev),t.n?(t.hrs/t.n).toFixed(1)+'h':'-']))}</div>
+ return h+`<div id="rep"><h3 style="margin:4px 0">Staff report ${m}</h3><div class="box"><b>Technicians</b>${tbl(['Name','Repaired','Cannot',...(isAdm()?['Revenue']:[]),'Avg time'],Object.entries(T).map(([k,t])=>[esc(k),t.ok,t.no,...(isAdm()?[money(t.rev)]:[]),t.n?(t.hrs/t.n).toFixed(1)+'h':'-']))}</div>
  <div class="box"><b>Managers</b>${tbl(['Name','Created','Delivered','Collected'],Object.entries(M).map(([k,x])=>[esc(k),x.c,x.d,money(x.cash)]))}</div><p class="mute">Counts start from the day this version went live.</p></div><button class="btn l" onclick="printRep()">Print</button>`;
 }
 /* ---------- Backup ---------- */
