@@ -94,14 +94,15 @@ function jobCard(j){
  if(isMgr()){
   if(['ok','no'].includes(j.status))acts+=`<button class="btn" onclick="deliver('${j.id}')">Deliver &amp; collect payment</button>`;
  }
- return `<div class="box job s-${j.status}"><div class="top"><b>${pv(j.no)}${j.direct?' · Direct':''}</b><span class="badge">${esc(ST[j.status]||j.status)}</span></div>
+ return `<div class="box job s-${j.status}"><div class="top"><b>${pv(j.no)}${j.direct?' · Direct':''}${j.createdAt&&j.createdAt.toDate?` · <span style="font-weight:500">${esc(dt(j.createdAt))}</span>`:''}</b><span class="badge">${esc(ST[j.status]||j.status)}</span></div>
  <h3>${esc(j.name)}</h3><div class="mute">${esc(j.model)} · ${esc(j.problem)}</div>
  <div class="kv">${rowKV('Mobile',`<a href="tel:${esc(j.mobile)}" style="color:var(--acc)">${esc(j.mobile)}</a>`)}${rowKV('Estimate',esc(est(j))+(j.advance?` (advance ${money(j.advance)}${j.advMode&&j.advMode!=='Cash'?' by '+esc(j.advMode):''})`:''))}${rowKV('Accessories',esc(j.other))}${rowKV('Technician',esc(j.techName||(t&&t.name)||''))}
  ${rowKV(partsOf(j).length>1?'Parts':'Part',partsOf(j).length&&partsTxt(j))}${rowKV('Reason',esc(j.reason))}
- ${j.status==='delivered'?rowKV('Paid',`${payTxt(j)}${shortOf(j)?` <span class="mute">(discount ${money(shortOf(j))})</span>`:''}`)+(j.due>0?rowKV('Udhaar',`<b style="color:var(--no)">${money(j.due)} pending</b>`):j.credit?rowKV('Udhaar',`<span style="color:var(--ok)">cleared</span>`):''):''}${isAdm()&&j.status==='delivered'?rowKV('Profit',`<b style="color:var(--ok)">${money((j.received||0)+(j.credit||0)-(j.partCost||0))}</b>`):''}${isMgr()&&j.edits&&j.edits.length?rowKV('Edited',`${j.edits.length} time${j.edits.length>1?'s':''} <button class="chip" onclick="showEdits('${j.id}')">History</button>`):''}</div>
+ ${j.doneAt&&j.doneAt.toDate&&j.status!=='received'?rowKV(j.status==='no'?'Checked on':'Repaired on',esc(dt(j.doneAt))):''}${j.status==='delivered'&&j.deliveredAt&&j.deliveredAt.toDate?rowKV('Delivered on',esc(dt(j.deliveredAt))):''}${j.status==='delivered'?rowKV('Paid',`${payTxt(j)}${shortOf(j)?` <span class="mute">(discount ${money(shortOf(j))})</span>`:''}`)+(j.due>0?rowKV('Udhaar',`<b style="color:var(--no)">${money(j.due)} pending</b>`):j.credit?rowKV('Udhaar',`<span style="color:var(--ok)">cleared</span>`):''):''}${isAdm()&&j.status==='delivered'?rowKV('Profit',`<b style="color:var(--ok)">${money((j.received||0)+(j.credit||0)-(j.partCost||0))}</b>`):''}${isMgr()&&j.edits&&j.edits.length?rowKV('Edited',`${j.edits.length} time${j.edits.length>1?'s':''} <button class="chip" onclick="showEdits('${j.id}')">History</button>`):''}</div>
  ${j.photos&&j.photos.length?`<div class="row">${j.photos.filter(x=>/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(x)).map(x=>`<img src="${x}" style="max-width:48%;border-radius:8px">`).join('')}</div>`:''}
  ${isMgr()&&j.due>0?`<button class="btn g" onclick="collectDue('${j.id}')">Collect udhaar</button>`:''}${acts}${me.role==='admin'&&!['delivered','cancelled'].includes(j.status)?`<button class="btn l" onclick="cancelJob('${j.id}')">Cancel job</button>`:''}${isAdm()&&j.status!=='cancelled'?`<button class="btn l" onclick="editJob('${j.id}')">Edit (admin)</button>${['ok','delivered'].includes(j.status)?`<button class="btn l" onclick="editParts('${j.id}')">Edit parts</button>`:''}`:''}${isMgr()&&j.status!=='cancelled'?extraBtns(j):''}</div>`;
 }
+const dt=t=>t.toDate().toLocaleString('en-IN',{day:'2-digit',month:'short',year:'2-digit',hour:'numeric',minute:'2-digit'});
 const NONE='— select —';
 function markOk(id){partsForm('Repaired: parts used',[],a=>upd(id,{status:'ok',...partFields(a),doneAt:TS(),...who()}))}
 function markNo(id){ask('Cannot repair: reason',[{k:'reason',l:'Reason (required)',req:1}],v=>upd(id,{status:'no',reason:v.reason,part:'',partCost:0,parts:[],suppliers:[],doneAt:TS(),...who()}))}
@@ -156,7 +157,7 @@ function editJob(id){const j=jobs.find(x=>x.id===id),dv=j.status==='delivered',u
   const nw={name:v.name,mobile:mob,model:v.model,problem:v.problem,advance:Number(v.advance)||0,advMode:v.advMode};
   if('tech' in v&&v.tech!==(j.techName||'-')){const t=staff.find(x=>x.name===v.tech);nw.techName=t?t.name:null;nw.tech=t?t.id:null}if('reason' in v)nw.reason=v.reason;
   if(dv){const b=Number(v.bill)||0,P=payOf(v);
-   if(v.st==='Delivered'){const rec=nw.advance+P.sum,cr=v.rest.startsWith('Udhaar')?Math.max(0,b-rec):0;Object.assign(nw,{bill:b,pay:P.pay,mode:P.mode,received:rec,credit:cr,due:Math.max(0,cr-(j.duePaid||0)-(j.writtenOff||0))})}
+   if(v.st==='Delivered'){const rec=nw.advance+P.sum,cr=v.rest.startsWith('Udhaar')?Math.max(0,b-rec):0;Object.assign(nw,{bill:b,pay:P.pay,mode:P.mode,received:rec,credit:cr,due:Math.max(0,cr-(j.duePaid||0)-(j.writtenOff||0))});if(cr&&!j.dueSince)nw.dueSince=j.deliveredAt||TS()}
    else{if(!confirm('Move this phone back to "not delivered"? Its delivery payment will be removed.'))throw new Error('Cancelled');
     Object.assign(nw,{status:v.st.startsWith('Repaired')?'ok':'no',bill:b,pay:null,mode:null,received:nw.advance,credit:0,due:0,deliveredAt:null})}}
   const h=histAdd(j,nw);if(!h)return;await upd(id,{...nw,...h})});
@@ -175,13 +176,18 @@ function collectDue(id){const j=jobs.find(x=>x.id===id);ask('Udhaar payment: '+j
 function writeOff(id){const j=jobs.find(x=>x.id===id);if(confirm(`Write off ${money(j.due)} udhaar of ${j.name} (${pv(j.no)})? It will be treated as a discount.`))upd(id,{writtenOff:(j.writtenOff||0)+j.due,due:0})}
 const dueMsg=(name,items)=>`नमस्ते ${name} जी, Best Mobile Repairing से।\n`+items.map(j=>`${j.model} (receipt ${pv(j.no)}): ₹${j.due} बाकी`).join('\n')+(items.length>1?`\nकुल: ₹${items.reduce((t,j)=>t+j.due,0)}`:'')+`\nकृपया जल्द जमा करें। Cash या UPI दोनों चलेंगे। धन्यवाद 🙏`;
 const waLink=(mob,t)=>{let n=String(mob).replace(/\D/g,'');if(n.length===10)n='91'+n;return `https://wa.me/${n}?text=${encodeURIComponent(t)}`};
+// Phones delivered with money left unpaid but saved as "discount" (e.g. before udhaar existed). Admin can turn them into udhaar.
+function oldShort(){if(!isAdm())return '';const L=jobs.filter(j=>j.status==='delivered'&&!j.credit&&!j.writtenOff&&shortOf(j)>0).sort((a,b)=>b.no-a.no);if(!L.length)return '';
+ return `<div class="box"><b>Unpaid amount saved as discount (${L.length})</b><p class="mute">If any of these customers still has to pay, press "Make udhaar" and they will come into the udhaar list.</p>${L.map(j=>`<div class="top" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span>${esc(j.name)}<br><span class="mute">${pv(j.no)} · ${esc(j.model)} · ${esc(j.deliveredAt&&j.deliveredAt.toDate?j.deliveredAt.toDate().toLocaleDateString('en-IN'):'')}</span></span><span style="text-align:right"><b style="color:var(--ink)">${money(shortOf(j))}</b><br><button class="chip" onclick="makeUdhaar('${j.id}')">Make udhaar</button></span></div>`).join('')}</div>`}
+function makeUdhaar(id){const j=jobs.find(x=>x.id===id),a=shortOf(j);if(!confirm(`Add ${money(a)} of ${j.name} (${pv(j.no)}) to the udhaar list?`))return;
+ const nw={credit:a},h=histAdd(j,nw);upd(id,{credit:a,due:a,dueSince:j.deliveredAt||TS(),...(h||{})})}
 function udhaarView(){
- const D=jobs.filter(j=>j.due>0),G={};D.forEach(j=>{const k=String(j.mobile);(G[k]=G[k]||{name:j.name,mobile:j.mobile,items:[]}).items.push(j)});
+ const D=jobs.filter(j=>j.due>0),G={};D.forEach(j=>{const k=String(j.mobile)+'|'+kk(j.name);(G[k]=G[k]||{name:j.name,mobile:j.mobile,items:[]}).items.push(j)});
  const list=Object.values(G).map(g=>({...g,total:g.items.reduce((t,j)=>t+j.due,0),days:Math.max(...g.items.map(j=>j.dueSince&&j.dueSince.toDate?Math.floor((Date.now()-j.dueSince.toDate())/864e5):0))})).sort((a,b)=>b.total-a.total);
  return `<div class="grid"><div class="box"><span>Total udhaar pending</span><b style="color:var(--no)">${money(list.reduce((t,g)=>t+g.total,0))}</b></div><div class="box"><span>Customers</span><b>${list.length}</b></div></div>`+
- (list.map(g=>`<div class="box"><div class="top"><b style="font-size:16px;color:var(--ink)">${esc(g.name)}</b><b style="color:var(--no);font-size:16px">${money(g.total)}</b></div>
+ oldShort()+(list.map(g=>`<div class="box"><div class="top"><b style="font-size:16px;color:var(--ink)">${esc(g.name)}</b><b style="color:var(--no);font-size:16px">${money(g.total)}</b></div>
  <p class="mute"><a href="tel:${esc(g.mobile)}" style="color:var(--acc)">${esc(g.mobile)}</a> · oldest ${g.days} day${g.days===1?'':'s'}</p>
- ${g.items.map(j=>`<div class="top" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span>${pv(j.no)} · ${esc(j.model)}<br><span class="mute">bill ${money(billOf(j))}, paid ${money((j.received||0)+(j.duePaid||0))}</span></span><b style="color:var(--ink)">${money(j.due)}</b></div>
+ ${g.items.map(j=>`<div class="top" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span><b style="color:var(--ink);font-size:14px">${esc(j.name)}</b><br>${pv(j.no)} · ${esc(j.model)}<br><span class="mute">bill ${money(billOf(j))}, paid ${money((j.received||0)+(j.duePaid||0))}</span></span><b style="color:var(--ink)">${money(j.due)}</b></div>
  <button class="btn g" onclick="collectDue('${j.id}')">Collect</button><button class="btn l" onclick="writeOff('${j.id}')">Write off</button>`).join('')}
  <div><a class="btn" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="${esc(waLink(g.mobile,dueMsg(g.name,g.items)))}">WhatsApp reminder</a></div></div>`).join('')||'<p class="empty">No udhaar pending 🎉</p>');
 }
