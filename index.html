@@ -141,6 +141,8 @@ const payTxt=j=>{const a=[];if(j.advance)a.push(`Advance ${money(j.advance)} (${
 /* ---- admin: edit any job, with history ---- */
 const F={techName:'Technician',reason:'Reason',name:'Name',mobile:'Mobile',model:'Model',problem:'Problem',bill:'Final bill',advance:'Advance',advMode:'Advance mode',status:'Status',received:'Received',credit:'Udhaar',part:'Parts',partCost:'Parts cost'};
 const histAdd=(j,nw)=>{const ch=Object.keys(F).filter(k=>k in nw&&String(nw[k]??'')!==String(j[k]??'')).map(k=>`${F[k]}: ${j[k]??'-'} → ${nw[k]??'-'}`);
+ const pt=a=>a.map(x=>`${x.part} (${x.supplier||'-'}) ${x.cost}`).join(', ');
+ if(nw.parts&&pt(partsOf(j))!==pt(nw.parts)){const i=ch.findIndex(c=>c.startsWith('Parts:'));if(i>=0)ch.splice(i,1);ch.push(`Parts: ${pt(partsOf(j))||'-'} → ${pt(nw.parts)||'-'}`)}
  if(MODES.some(m=>nw.pay&&delPay(j,m)!==(nw.pay[m]||0)))ch.push('Payment: '+MODES.map(m=>m+' '+delPay(j,m)).join(', ')+' → '+MODES.map(m=>m+' '+(nw.pay[m]||0)).join(', '));
  return ch.length?{edits:[...(j.edits||[]),{at:new Date().toISOString(),by:me.name,ch:ch.join('; ')}]}:null};
 function editJob(id){const j=jobs.find(x=>x.id===id),dv=j.status==='delivered',ud=!!j.credit;
