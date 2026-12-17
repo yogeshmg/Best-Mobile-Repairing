@@ -59,6 +59,7 @@ let supDocs=[],supSynced=0,settings={},me=null,jobs=[],staff=[],entries=[],purch
 let newDraft={name:'',mobile:'',model:'',problem:'',amount:'',advance:'',advMode:'Cash',other:''};
 let closeDraft={date:'',open:null,cnt:''};
 let partJobs=[],partJobsLoaded=0,partJobsLoading=0;
+let jOpen=[],jRecent=[],jDue=[],jOld=[],moreLoading=0,noMoreOld=0;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pv=n=>'R-'+String(Number(n)||0).padStart(4,'0'),money=n=>(Number(n)<0?'−₹':'₹')+Math.abs(Number(n)||0),cap=s=>s[0].toUpperCase()+s.slice(1);
@@ -67,6 +68,7 @@ const isMgr=()=>me&&['admin','manager'].includes(me.role);
 const sameDay=t=>t&&t.toDate&&t.toDate().toDateString()===new Date().toDateString();
 const rowKV=(k,v)=>v?`<span>${k}</span><div>${v}</div>`:'';
 const mergeUnique=(a,b)=>{const m={};a.forEach(x=>m[x.id]=x);b.forEach(x=>m[x.id]=m[x.id]||x);return Object.values(m)};
+const findJob=id=>jobs.find(x=>x.id===id)||Object.values(HC).flat().find(x=>x.id===id)||partJobs.find(x=>x.id===id);
 
 /* ---------- Button lock & network ---------- */
 async function withLock(btn,fn,busyTxt='Saving...'){
@@ -105,14 +107,15 @@ function liveRender(){
 function jobsView(){
  const statuses=isMgr()?['all',...Object.keys(ST)]:['all','received','repair','ok','no'];
  if(!statuses.includes(filter))filter='all';
- return `<div class="row"><input id="j_q" style="flex:3" placeholder="Search name, mobile or receipt no." value="${esc(q)}" oninput="q=this.value;renderJobsList()"><button class="chip" onclick="quickJob()">+ Quick</button></div>
+ return `<div class="row"><input id="j_q" style="flex:3" placeholder="Search name, mobile or R-0039" value="${esc(q)}" oninput="q=this.value;renderJobsList()"><button class="chip" onclick="quickJob()">+ Quick</button></div>
  <div class="row scroll">${statuses.map(s=>`<button class="chip ${filter===s?'on':''}" onclick="filter='${s}';render()">${s==='all'?'All':ST[s]}</button>`).join('')}</div>
  <div id="job_list">${jobsListHTML()}</div>`;
 }
 function jobsListHTML(){
- const ql=q.toLowerCase();
- const list=withHist(jobs).filter(j=>(filter==='all'?j.status!=='cancelled':j.status===filter)&&(!ql||[j.name,j.mobile,j.model,pv(j.no)].join(' ').toLowerCase().includes(ql)));
- return list.map(jobCard).join('')||'<p class="empty">No jobs found</p>';
+ const ql=q.trim().toLowerCase(),qNo=/^r-?\d+$/i.test(ql)?Number(ql.replace(/\D/g,'')):0;
+ const list=withHist(jobs).filter(j=>(filter==='all'?(j.status!=='cancelled'||(qNo&&j.no===qNo)):j.status===filter)&&(!ql||(qNo&&j.no===qNo)||[j.name,j.mobile,j.model,pv(j.no)].join(' ').toLowerCase().includes(ql)));
+ const moreBtn=isMgr()&&!ql&&!noMoreOld&&jobs.length>=200?'<button class="btn l full" onclick="loadMoreJobs(this)">Load older jobs (200 more)</button>':'';
+ return (list.map(jobCard).join('')||'<p class="empty">No jobs found</p>')+moreBtn;
 }
 function renderJobsList(){const el=$('#job_list');if(el)el.innerHTML=jobsListHTML()}
 function jobCard(j){
@@ -138,13 +141,13 @@ function jobCard(j){
 }
 const dt=t=>t.toDate().toLocaleString('en-IN',{day:'2-digit',month:'short',year:'2-digit',hour:'numeric',minute:'2-digit'});
 const NONE='— select —';
-function markOk(id){const j=jobs.find(x=>x.id===id);partsForm('Repaired: parts used',[],(a,tech)=>upd(id,{status:'ok',...partFields(a),doneAt:TS(),...(tech||who())}),{pickTech:isMgr(),techName:j&&j.techName})}
-function markNo(id){const j=jobs.find(x=>x.id===id),fields=[{k:'reason',l:'Reason (required)',req:1}];
- if(isMgr())fields.push({k:'tech',l:'Checked by (Technician)',o:techOpts({...j,techName:j.techName||me.name})});
+function markOk(id){const j=findJob(id);partsForm('Repaired: parts used',[],(a,tech)=>upd(id,{status:'ok',reason:'',...partFields(a),doneAt:TS(),...(tech||who())}),{pickTech:isMgr(),techName:j&&j.techName})}
+function markNo(id){const j=findJob(id),fields=[{k:'reason',l:'Reason (required)',req:1}];
+ if(isMgr())fields.push({k:'tech',l:'Checked by (Technician)',o:techOpts({...j,techName:(j&&j.techName)||me.name})});
  ask('Cannot repair: reason',fields,v=>{const t=v.tech?staff.find(x=>x.name===v.tech):null;
   return upd(id,{status:'no',reason:v.reason,part:'',partCost:0,parts:[],suppliers:[],doneAt:TS(),...(t?{tech:t.id,techName:t.name}:who())})})}
 function deliver(id){
- const j=jobs.find(x=>x.id===id),adv=j.advance||0,bill=j.status==='no'?0:(j.amount||0);
+ const j=findJob(id);if(!j)return;const adv=j.advance||0,bill=j.status==='no'?0:(j.amount||0);
  const initNet=bill-adv,initRf=initNet<0?Math.abs(initNet):0;
  $('#modal').style.display='flex';
  $('#mbody').innerHTML=`<h3 style="margin:0">Collect payment · ${pv(j.no)}</h3>
@@ -216,7 +219,7 @@ const histAdd=(j,nw)=>{const ch=Object.keys(F).filter(k=>k in nw&&String(nw[k]??
  if(nw.parts&&pt(partsOf(j))!==pt(nw.parts)){const i=ch.findIndex(c=>c.startsWith('Parts:'));if(i>=0)ch.splice(i,1);ch.push(`Parts: ${pt(partsOf(j))||'-'} → ${pt(nw.parts)||'-'}`)}
  if(MODES.some(m=>nw.pay&&delPay(j,m)!==(nw.pay[m]||0)))ch.push('Payment: '+MODES.map(m=>m+' '+delPay(j,m)).join(', ')+' → '+MODES.map(m=>m+' '+(nw.pay[m]||0)).join(', '));
  return ch.length?{edits:[...(j.edits||[]),{at:new Date().toISOString(),by:me.name,ch:ch.join('; ')}]}:null};
-function editJob(id){const j=jobs.find(x=>x.id===id)||Object.values(HC).flat().find(x=>x.id===id);if(!j)return;
+function editJob(id){const j=findJob(id);if(!j)return;
  const dv=j.status==='delivered',ud=!!j.credit;
  const stO=dv?['Delivered','Repaired (not delivered)','Cannot repair (not delivered)']:[];
  ask('Edit '+pv(j.no)+' (admin)',[{k:'name',l:'Customer name',v:j.name,req:1},{k:'mobile',l:'Mobile',v:j.mobile,req:1},{k:'model',l:'Model',v:j.model,req:1},{k:'problem',l:'Problem',v:j.problem,req:1},
@@ -235,21 +238,21 @@ function editJob(id){const j=jobs.find(x=>x.id===id)||Object.values(HC).flat().f
  const info=document.createElement('div');info.className='box';info.style.padding='10px';
  info.innerHTML=`<b>Technician's work</b>${line('Technician',esc(j.techName||'-'))}${line('Repaired on',j.doneAt&&j.doneAt.toDate?esc(j.doneAt.toDate().toLocaleString('en-IN')):'-')}${j.refund?line('Advance refunded',money(j.refund)+' ('+esc(j.refundMode||'Cash')+')'):''}${partsOf(j).length?`<p class="mute" style="margin:6px 0">${partsTxt(j)}</p>`:'<p class="mute">No parts</p>'}${j.status!=='received'?`<button class="chip" onclick="editParts('${j.id}')">Edit parts</button>`:''}`;
  $('#mbody').insertBefore(info,$('#mbody').children[1])}
-const techOpts=j=>{const cur=j.techName||'-',l=staff.filter(x=>['technician','manager','admin'].includes(x.role)).map(x=>x.name);return [cur,...l.filter(n=>n!==cur)]};
-function editParts(id){const j=jobs.find(x=>x.id===id)||Object.values(HC).flat().find(x=>x.id===id);if(!j)return;partsForm('Edit parts '+pv(j.no),partsOf(j),async a=>{const nw=partFields(a),h=histAdd(j,nw);if(h)await upd(id,{...nw,...h})})}
-function showEdits(id){const j=jobs.find(x=>x.id===id)||Object.values(HC).flat().find(x=>x.id===id);if(!j)return;$('#modal').style.display='flex';
+const techOpts=j=>{const cur=(j&&j.techName)||'-',l=staff.filter(x=>['technician','manager','admin'].includes(x.role)).map(x=>x.name);return [cur,...l.filter(n=>n!==cur)]};
+function editParts(id){const j=findJob(id);if(!j)return;partsForm('Edit parts '+pv(j.no),partsOf(j),async a=>{const nw=partFields(a),h=histAdd(j,nw);if(h)await upd(id,{...nw,...h})})}
+function showEdits(id){const j=findJob(id);if(!j)return;$('#modal').style.display='flex';
  $('#mbody').innerHTML=`<h3 style="margin:0">Edit history ${pv(j.no)}</h3>${[...(j.edits||[])].reverse().map(e=>`<div class="box" style="padding:10px"><b>${esc(new Date(e.at).toLocaleString('en-IN'))} · ${esc(e.by)}</b><p class="mute">${esc(e.ch)}</p></div>`).join('')}<button class="btn l" onclick="closeM()">Close</button>`}
 const billOf=j=>j.bill||j.amount||0,shortOf=j=>Math.max(0,billOf(j)-(j.received||0)-(j.credit||0));
-function collectDue(id){const j=jobs.find(x=>x.id===id);ask('Udhaar payment: '+j.name+' '+pv(j.no),[{k:'cash',l:`Cash received ₹ (pending ${money(j.due)})`,t:'number',v:j.due},{k:'upi',l:'UPI / online received ₹',t:'number',v:0},{k:'card',l:'Card received ₹',t:'number',v:0}],async v=>{
+function collectDue(id){const j=findJob(id);if(!j)return;ask('Udhaar payment: '+j.name+' '+pv(j.no),[{k:'cash',l:`Cash received ₹ (pending ${money(j.due)})`,t:'number',v:j.due},{k:'upi',l:'UPI / online received ₹',t:'number',v:0},{k:'card',l:'Card received ₹',t:'number',v:0}],async v=>{
  const P=payOf(v);if(P.sum<=0)throw new Error('Enter the amount received');if(P.sum>j.due)throw new Error('More than the pending amount '+money(j.due));
  await upd(id,{due:j.due-P.sum,duePaid:(j.duePaid||0)+P.sum});
  for(const m of MODES)if(P.pay[m])await addEntry({date:today(),kind:'income',tag:'udhaar',job:id,note:`Udhaar received ${pv(j.no)} ${j.name}`,amount:P.pay[m],mode:m,by:me.uid})})}
-function writeOff(id){const j=jobs.find(x=>x.id===id);if(confirm(`Write off ${money(j.due)} udhaar of ${j.name} (${pv(j.no)})? It will be treated as a discount.`))upd(id,{writtenOff:(j.writtenOff||0)+j.due,due:0})}
+function writeOff(id){const j=findJob(id);if(j&&confirm(`Write off ${money(j.due)} udhaar of ${j.name} (${pv(j.no)})? It will be treated as a discount.`))upd(id,{writtenOff:(j.writtenOff||0)+j.due,due:0})}
 const dueMsg=(name,items)=>`नमस्ते ${name} जी, Best Mobile Repairing से।\n`+items.map(j=>`${j.model} (receipt ${pv(j.no)}): ₹${j.due} बाकी`).join('\n')+(items.length>1?`\nकुल: ₹${items.reduce((t,j)=>t+j.due,0)}`:'')+`\nकृपया जल्द जमा करें। Cash या UPI दोनों चलेंगे। धन्यवाद 🙏`;
 const waLink=(mob,t)=>{let n=String(mob).replace(/\D/g,'');if(n.length===10)n='91'+n;return `https://wa.me/${n}?text=${encodeURIComponent(t)}`};
 function oldShort(){if(!isAdm())return '';const L=jobs.filter(j=>j.status==='delivered'&&!j.credit&&!j.writtenOff&&shortOf(j)>0).sort((a,b)=>b.no-a.no);if(!L.length)return '';
  return `<div class="box"><b>Unpaid amount saved as discount (${L.length})</b><p class="mute">If any of these customers still has to pay, press "Make udhaar" and they will come into the udhaar list.</p>${L.map(j=>`<div class="top" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span>${esc(j.name)}<br><span class="mute">${pv(j.no)} · ${esc(j.model)} · ${esc(j.deliveredAt&&j.deliveredAt.toDate?j.deliveredAt.toDate().toLocaleDateString('en-IN'):'')}</span></span><span style="text-align:right"><b style="color:var(--ink)">${money(shortOf(j))}</b><br><button class="chip" onclick="makeUdhaar('${j.id}')">Make udhaar</button></span></div>`).join('')}</div>`}
-function makeUdhaar(id){const j=jobs.find(x=>x.id===id),a=shortOf(j);if(!confirm(`Add ${money(a)} of ${j.name} (${pv(j.no)}) to the udhaar list?`))return;
+function makeUdhaar(id){const j=findJob(id);if(!j)return;const a=shortOf(j);if(!confirm(`Add ${money(a)} of ${j.name} (${pv(j.no)}) to the udhaar list?`))return;
  const nw={credit:a},h=histAdd(j,nw);upd(id,{credit:a,due:a,dueSince:j.deliveredAt||TS(),...(h||{})})}
 function udhaarView(){
  const D=jobs.filter(j=>j.due>0),G={};D.forEach(j=>{const k=String(j.mobile)+'|'+kk(j.name);(G[k]=G[k]||{name:j.name,mobile:j.mobile,items:[]}).items.push(j)});
@@ -315,13 +318,14 @@ function overView(){
  const c=s=>jobs.filter(j=>j.status===s).length;
  const td=jobs.filter(j=>j.status==='delivered'&&sameDay(j.deliveredAt));
  const earn=td.reduce((a,j)=>a+(j.received||0),0),cost=td.reduce((a,j)=>a+(j.partCost||0),0),cred=td.reduce((a,j)=>a+(j.credit||0),0);
- const d=today(),tdExp=entries.filter(e=>e.date===d&&isShopExp(e)).reduce((a,e)=>a+(e.amount||0),0),tdInc=entries.filter(e=>e.date===d&&isOtherInc(e)).reduce((a,e)=>a+(e.amount||0),0);
+ const d=today(),mon=d.slice(0,7),tdExp=entries.filter(e=>e.date===d&&isShopExp(e)).reduce((a,e)=>a+(e.amount||0),0),tdInc=entries.filter(e=>e.date===d&&isOtherInc(e)).reduce((a,e)=>a+(e.amount||0),0);
  const old=jobs.filter(j=>['ok','no'].includes(j.status)&&j.updatedAt&&Date.now()-j.updatedAt.toDate()>15*864e5);
- const tech={};jobs.filter(j=>j.tech&&['ok','delivered'].includes(j.status)).forEach(j=>{const k=j.techName||(staff.find(s=>s.id===j.tech)||{}).name||'Unknown';tech[k]=(tech[k]||0)+1});
+ const ML=rangeJobs('m'+mon,monRange(mon)),tech={};
+ if(ML)ML.filter(j=>j.tech&&j.status!=='cancelled'&&!j.reason&&dayOf(j.doneAt).startsWith(mon)).forEach(j=>{const k=j.techName||(staff.find(s=>s.id===j.tech)||{}).name||'Unknown';tech[k]=(tech[k]||0)+1});
  const card=(l,v)=>`<div class="box"><span>${l}</span><b>${v}</b></div>`;
  return `<div class="grid">${card('Pending',c('received')+c('repair'))}${card('Ready for delivery',c('ok')+c('no'))}${card("Today's collection",money(earn))}${isAdm()?card("Today's net profit",money(earn+cred-cost+tdInc-tdExp)):card('Delivered today',td.length)}</div>${(()=>{const d=jobs.filter(j=>j.due>0);return d.length?`<div class="box" onclick="rview='udhaar';render()" style="cursor:pointer"><div class="top"><span>Udhaar pending (${d.length})</span><b style="color:var(--no);font-size:18px">${money(d.reduce((t,j)=>t+j.due,0))}</b></div></div>`:''})()}
  ${old.length?`<div class="box"><b class="err">Not collected for 15+ days (${old.length})</b><p class="mute">${old.map(j=>pv(j.no)+' '+esc(j.name)).join(', ')}</p></div>`:''}
- <div class="box"><b>Technician performance</b>${Object.entries(tech).map(([id,n])=>`<div class="top" style="margin-top:8px"><span>${esc(id)}</span><b>${n} jobs</b></div>`).join('')||'<p class="mute">No completed jobs yet</p>'}</div>`;
+ <div class="box"><b>Technician performance (${mon})</b>${!ML?'<p class="mute">Loading...</p>':(Object.entries(tech).sort((a,b)=>b[1]-a[1]).map(([id,n])=>`<div class="top" style="margin-top:8px"><span>${esc(id)}</span><b>${n} jobs</b></div>`).join('')||'<p class="mute">No completed jobs this month</p>')}</div>`;
 }
 
 /* ---------- Team (admin) ---------- */
@@ -443,7 +447,7 @@ async function removeEntry(id){
  if(e.tag==='udhaar'){
   if(!confirm(`Delete udhaar payment "${e.note}" (${money(e.amount)})? This amount will be added back to the customer's pending udhaar.`))return;
   if(e.job){
-   const j=jobs.find(x=>x.id===e.job)||(await db.collection('jobs').doc(e.job).get().then(d=>d.exists?{id:d.id,...d.data()}:null));
+   const j=findJob(e.job)||(await db.collection('jobs').doc(e.job).get().then(d=>d.exists?{id:d.id,...d.data()}:null));
    if(j)await upd(j.id,{due:(j.due||0)+e.amount,duePaid:Math.max(0,(j.duePaid||0)-e.amount)});
   }
   await delEntry(id);
@@ -516,7 +520,7 @@ function editPurchase(id,afterFn){
  },'Deleting...');
 }
 
-function cancelJob(id){const j=jobs.find(x=>x.id===id);ask('Cancel job '+pv(j.no),[{k:'reason',l:'Reason (required)',req:1},{k:'refund',l:'Advance to refund ₹',t:'number',v:j.advance||0},{k:'mode',l:'Refund via',o:MODES}],async v=>{
+function cancelJob(id){const j=findJob(id);if(!j)return;ask('Cancel job '+pv(j.no),[{k:'reason',l:'Reason (required)',req:1},{k:'refund',l:'Advance to refund ₹',t:'number',v:j.advance||0},{k:'mode',l:'Refund via',o:MODES}],async v=>{
  await upd(id,{status:'cancelled',reason:v.reason,cancelledBy:me.name,cancelledAt:TS()});const r=Number(v.refund)||0;if(r>0)await addEntry({date:today(),kind:'expense',tag:'advRefund',job:id,note:'Advance refund '+pv(j.no),amount:r,mode:v.mode,by:me.uid})})}
 const returnForm=()=>ask('Return to supplier',[{k:'supplier',l:'Supplier',list:'sups',req:1},{k:'part',l:'Part returned',req:1},{k:'qty',l:'Quantity',t:'number',v:1},{k:'returned',l:'Return value ₹',t:'number',req:1},{k:'refund',l:'Refund received now ₹',t:'number',v:0},{k:'mode',l:'Refund via',o:MODES}],async v=>{const n=canonSup(v.supplier);await ensureSup(n);await addPurchase({date:today(),kind:'return',supplier:n,part:v.part,qty:Number(v.qty)||0,amount:0,paid:0,returned:Number(v.returned)||0,refund:Number(v.refund)||0,mode:v.mode,by:me.uid})});
 function suppReport(n,mon){
@@ -534,7 +538,6 @@ function suppReport(n,mon){
  <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th align="left">Date</th><th align="left">Type</th><th align="left">Part</th><th align="right">Amount</th><th align="right">Balance</th><th></th></tr>${m.map(x=>`<tr><td style="padding:4px 6px 4px 0">${esc(x.date.slice(2))}</td><td>${typ(x)}</td><td>${esc(x.part)}${x.qty?' ×'+esc(x.qty):''}</td><td style="text-align:right">${money(val(x))}</td><td style="text-align:right">${money(x.run)}</td><td style="text-align:right">${isMgr()?`<button class="chip sm" data-id="${esc(x.id)}" data-n="${esc(n)}" data-m="${esc(mon)}" onclick="editPurchase(this.dataset.id,()=>suppReport(this.dataset.n,this.dataset.m))">Edit</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">No entries</td></tr>'}</table></div>
  ${used.length?`<div class="box"><b>Parts used in jobs, day-wise</b>${tbl(['Date','Items','Total'],Object.entries(used.reduce((a,j)=>{const k=dayOf(j.doneAt)||dayOf(j.updatedAt);(a[k]=a[k]||[]).push(j);return a},{})).sort((a,b)=>b[0].localeCompare(a[0])).map(([k,js])=>[esc(k.slice(5)),js.map(j=>`${esc(j.part)} ${money(j.partCost)}`).join('<br>'),money(js.reduce((t,j)=>t+(j.partCost||0),0))]))}</div>`:''}</div>
  <button class="btn" onclick="printRep()">Print</button>${full?'':`<button class="btn l" data-n="${esc(n)}" onclick="suppReport(this.dataset.n,'all')">Full statement</button>`}<button class="btn l" onclick="closeM()">Close</button>`}
-/* Item-wise list of everything taken from one supplier on one day */
 const timeOf=t=>t&&t.toDate?t.toDate().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'';
 function suppDay(n,d){
  d=d||today();const L=rangeJobs('t'+d.slice(0,7),monRange(d.slice(0,7)),fetchDone);
@@ -563,7 +566,17 @@ const dayRange=d=>{const a=new Date(d+'T00:00:00');return [a,new Date(a.getTime(
 function rangeJobs(key,r,fn){
  if(!RC[key]){if(!RC['l'+key]){RC['l'+key]=1;(fn||fetchRange)(r[0],r[1]).then(a=>{RC[key]=a;liveRender()}).catch(e=>{RC[key]=[];alert('Could not load report: '+e.message);render()})}return null}
  const m={};RC[key].forEach(j=>m[j.id]=j);jobs.forEach(j=>m[j.id]=j);return Object.values(m)}
-function withHist(a){if(!isMgr()||!/^\d{10}$/.test(q))return a;if(!HC[q]){HC[q]=[];jobsByMobile(q).then(r=>{HC[q]=r;renderJobsList()}).catch(()=>{})}const ids=new Set(a.map(x=>x.id));return a.concat(HC[q].filter(x=>!ids.has(x.id)))}
+function withHist(a){
+ if(!isMgr())return a;
+ const qt=q.trim();
+ let key='',fn=null;
+ if(/^\d{10}$/.test(qt)){key=qt;fn=()=>jobsByMobile(qt)}
+ else if(/^r-?\d+$/i.test(qt)||/^\d{1,6}$/.test(qt)){const n=Number(qt.replace(/\D/g,''));if(n>0){key='no_'+n;fn=()=>jobsByNo(n)}}
+ if(key&&!HC[key]){HC[key]=[];fn().then(r=>{HC[key]=r;renderJobsList()}).catch(()=>{})}
+ if(!key)return a;
+ const ids=new Set(a.map(x=>x.id));
+ return a.concat(HC[key].filter(x=>!ids.has(x.id)));
+}
 const tbl=(h,rows)=>`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr>${h.map(x=>`<th align="left" style="color:var(--mute);font-weight:500;padding:4px 8px 4px 0">${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td style="padding:6px 8px 6px 0;border-top:1px solid var(--line)">${c}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${h.length}" class="mute">No data</td></tr>`}</table></div>`;
 function dashView(){return `<div class="row scroll">${[['over','Overview'],['udhaar','Udhaar'],['day','Daily'],['mon','Monthly'],['pend','Pending'],['staffr','Staff']].map(([k,l])=>`<button class="chip ${rview===k?'on':''}" onclick="rview='${k}';render()">${l}</button>`).join('')}<button class="chip" onclick="for(const k in RC)delete RC[k];render()">Refresh</button></div>`+({over:overView,udhaar:udhaarView,day:dailyView,mon:monthView,pend:pendView,staffr:staffReport}[rview])()}
 function dailyView(){
@@ -701,11 +714,12 @@ firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore(),TS=()=>firebase.firestore.FieldValue.serverTimestamp();
 db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 let unsubs=[],mode='in';
-const upd=(id,d)=>{if(!jobs.some(x=>x.id===id)){for(const k in RC)delete RC[k];partJobsLoaded=0}return db.collection('jobs').doc(id).update({...d,updatedAt:TS()})};
+const upd=(id,d)=>{if(!jobs.some(x=>x.id===id)){for(const k in RC)delete RC[k];for(const k in HC)if(HC[k].some(x=>x.id===id))delete HC[k];partJobsLoaded=0}return db.collection('jobs').doc(id).update({...d,updatedAt:TS()})};
 const nextNo=()=>{const r=db.collection('meta').doc('counter');return db.runTransaction(async t=>{const d=await t.get(r);const n=(d.exists?d.data().n:0)+1;t.set(r,{n});return n})};
 const addJob=d=>db.collection('jobs').add({...d,createdAt:TS(),updatedAt:TS()});
 const setRole=async(id,r)=>{try{await db.collection('users').doc(id).update({role:r})}catch(e){alert('Role was NOT saved.\nReason: '+(e.code||'')+' '+(e.message||e));render()}};
 const jobsByMobile=m=>db.collection('jobs').where('mobile','==',m).get().then(r=>r.docs.map(d=>({id:d.id,...d.data()})));
+const jobsByNo=n=>db.collection('jobs').where('no','==',Number(n)).get().then(r=>r.docs.map(d=>({id:d.id,...d.data()})));
 const fetchRange=async(from,to)=>{const rs=await Promise.all(['createdAt','deliveredAt','doneAt'].map(f=>db.collection('jobs').where(f,'>=',from).where(f,'<',to).get()));const m={};rs.forEach(r=>r.docs.forEach(d=>m[d.id]={id:d.id,...d.data()}));return Object.values(m)};
 const addSupplier=n=>db.collection('suppliers').doc(kk(n).replace(/\//g,'-')).set({name:n.trim()});
 async function renameSupplier(old,nw){
@@ -738,12 +752,25 @@ function loginView(msg){$('#app').innerHTML=`${netBar()}<main class="gate"><div 
 async function resetPw(){const e=$('#em').value.trim();if(!e)return loginView('Type your email above, then press Forgot password.');try{await auth.sendPasswordResetEmail(e);loginView('Password reset link sent to '+e+'. Check your inbox (and spam).')}catch(x){loginView('Could not send reset email: '+x.message)}}
 async function login(){try{await auth.signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value)}catch(e){loginView('Sign-in failed. Check email and password.')}}
 async function signup(){window._nm=($('#nm').value||'').trim();try{await auth.createUserWithEmailAndPassword($('#em').value.trim(),$('#pw').value)}catch(e){loginView('Could not create account: '+e.message)}}
+function mergeJobs(){const m={};jOld.forEach(j=>m[j.id]=j);jRecent.forEach(j=>m[j.id]=j);jDue.forEach(j=>m[j.id]=j);jOpen.forEach(j=>m[j.id]=j);jobs=Object.values(m).sort((a,b)=>b.no-a.no);liveRender();if(isMgr())cleanup()}
+async function loadMoreJobs(btn){
+ if(moreLoading||noMoreOld)return;
+ const oldest=[...jRecent,...jOld].reduce((m,j)=>j.no<m?j.no:m,Infinity);
+ if(!isFinite(oldest))return;
+ moreLoading=1;
+ return withLock(btn,async()=>{
+  const r=await db.collection('jobs').orderBy('no','desc').startAfter(oldest).limit(200).get();
+  const a=r.docs.map(x=>({id:x.id,...x.data()}));
+  if(a.length<200)noMoreOld=1;
+  jOld=mergeUnique(jOld,a);
+  mergeJobs();
+ },'Loading...').finally(()=>{moreLoading=0});
+}
 let sub2=[];
-function listen(){sub2.forEach(f=>f());sub2=[];
+function listen(){sub2.forEach(f=>f());sub2=[];jOpen=[];jRecent=[];jDue=[];jOld=[];noMoreOld=0;
  if(!CAN[me.role])return render();
  sub2.push(db.collection('suppliers').onSnapshot(s=>{supDocs=s.docs.map(x=>({id:x.id,name:x.data().name}));suppliers=supDocs.map(x=>x.name);liveRender()}));
  sub2.push(db.collection('meta').doc('settings').onSnapshot(s=>{settings=s.exists?s.data():{};liveRender()}));
- let jOpen=[],jRecent=[],jDue=[];const mergeJobs=()=>{const m={};jRecent.forEach(j=>m[j.id]=j);jDue.forEach(j=>m[j.id]=j);jOpen.forEach(j=>m[j.id]=j);jobs=Object.values(m).sort((a,b)=>b.no-a.no);liveRender();if(isMgr())cleanup()};
  const snap=s=>s.docs.map(x=>({id:x.id,...x.data()}));
  sub2.push(db.collection('jobs').where('status','in',['received','repair','ok','no']).onSnapshot(s=>{jOpen=snap(s);mergeJobs()}));
  if(isMgr()){sub2.push(db.collection('jobs').orderBy('no','desc').limit(200).onSnapshot(s=>{jRecent=snap(s);mergeJobs()}));
