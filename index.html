@@ -17,7 +17,9 @@ header{position:sticky;top:0;z-index:5;background:var(--bar);color:#fff;padding:
 .logo{width:34px;height:34px;border-radius:9px;background:var(--acc);color:#fff;display:grid;place-items:center;font-weight:800}
 .logo.big{width:48px;height:48px;font-size:22px;margin-bottom:10px}
 .chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;padding:6px 13px;font:inherit;font-size:13px;font-weight:500;white-space:nowrap}
+.chip.sm{padding:3px 9px;font-size:12px}
 .chip.on{background:var(--acc);color:#fff;border-color:var(--acc)}header .chip{background:#ffffff1f;color:#fff;border-color:#ffffff33}
+.netbar{background:var(--warn);color:#fff;text-align:center;font-size:13px;font-weight:600;padding:6px 12px}
 main{padding:12px;max-width:640px;margin:auto}.gate{padding-top:10vh}
 .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
 h2{margin:0 0 4px;font-size:20px}.mute{color:var(--mute);font-size:14px;margin:2px 0}
@@ -31,6 +33,7 @@ label{display:block;font-size:13px;font-weight:500;color:var(--mute);margin:12px
 input,select,textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit}
 input:focus,select:focus{outline:2px solid var(--acc);border-color:transparent}
 .btn{border:0;border-radius:9px;padding:10px 15px;font:inherit;font-weight:600;background:var(--acc);color:#fff;margin:10px 8px 0 0}
+.btn:disabled{opacity:.6}
 .btn.g{background:var(--ok)}.btn.r{background:var(--no)}.btn.l{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn.full{width:100%;margin-right:0}
 .row{display:flex;gap:8px}.row>*{flex:1}.scroll{overflow-x:auto;padding-bottom:4px;margin:8px 0 2px}.scroll .chip{flex:none}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid .box{margin:0}.grid b{font-size:26px;display:block;font-weight:800}.grid span{color:var(--mute);font-size:13px}
@@ -53,34 +56,65 @@ const CAN={admin:['jobs','new','dash','close','supp','staff'],manager:['jobs','n
 const LBL={jobs:'Jobs',new:'New job',dash:'Dashboard',close:'Day close',supp:'Suppliers',staff:'Team',mine:'My report'};
 const ICON={mine:'<path d="M5 4h14v16H5zM9 9h6M9 13h6"/>',close:'<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M8 15h3"/>',supp:'<path d="M3 7l9-4 9 4-9 4-9-4zM3 12l9 4 9-4M3 17l9 4 9-4"/>',jobs:'<path d="M4 6h16M4 12h16M4 18h10"/>',new:'<path d="M12 5v14M5 12h14"/>',dash:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',staff:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M17 5a3 3 0 010 6M19 14c2 1 3 3 3 6"/>'};
 let supDocs=[],supSynced=0,settings={},me=null,jobs=[],staff=[],entries=[],purchases=[],closes=[],suppliers=[],tab='jobs',filter='all',q='';
+let newDraft={name:'',mobile:'',model:'',problem:'',amount:'',advance:'',advMode:'Cash',other:''};
+let closeDraft={date:'',open:null,cnt:''};
+let partJobs=[],partJobsLoaded=0,partJobsLoading=0;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const pv=n=>'R-'+String(Number(n)||0).padStart(4,'0'),money=n=>'₹'+(Number(n)||0),cap=s=>s[0].toUpperCase()+s.slice(1);
+const pv=n=>'R-'+String(Number(n)||0).padStart(4,'0'),money=n=>(Number(n)<0?'−₹':'₹')+Math.abs(Number(n)||0),cap=s=>s[0].toUpperCase()+s.slice(1);
 const isAdm=()=>me&&me.role==='admin';
 const isMgr=()=>me&&['admin','manager'].includes(me.role);
 const sameDay=t=>t&&t.toDate&&t.toDate().toDateString()===new Date().toDateString();
 const rowKV=(k,v)=>v?`<span>${k}</span><div>${v}</div>`:'';
+const mergeUnique=(a,b)=>{const m={};a.forEach(x=>m[x.id]=x);b.forEach(x=>m[x.id]=m[x.id]||x);return Object.values(m)};
+
+/* ---------- Button lock & network ---------- */
+async function withLock(btn,fn,busyTxt='Saving...'){
+ if(btn&&btn.disabled)return;
+ const orig=btn?btn.textContent:'';
+ if(btn){btn.disabled=true;btn.textContent=busyTxt}
+ try{return await fn()}
+ finally{if(btn){btn.disabled=false;btn.textContent=orig}}
+}
+const netBar=()=>navigator.onLine?'':'<div id="netbar" class="netbar">Offline mode — showing saved data. Changes will sync when online.</div>';
+function updateNet(){const el=$('#netbar');if(navigator.onLine){if(el)el.remove()}else if(!el&&$('#app').firstChild){const d=document.createElement('div');d.id='netbar';d.className='netbar';d.textContent='Offline mode — showing saved data. Changes will sync when online.';$('#app').insertBefore(d,$('#app').firstChild)}}
+addEventListener('online',updateNet);addEventListener('offline',updateNet);
 
 /* ---------- Layout ---------- */
-function gate(){const b=me.role==='blocked';return `<main class="gate"><div class="box"><div class="logo big">B</div><h2>${b?'Access disabled':'Waiting for approval'}</h2><p class="mute">${b?'Your access has been turned off. Please contact the admin.':'Your request has been sent to the admin. This screen updates automatically once a role is assigned.'}</p><p class="mute">${esc(me.email)}</p>${userBtn()}</div></main>`}
+function gate(){const b=me.role==='blocked';return `${netBar()}<main class="gate"><div class="box"><div class="logo big">B</div><h2>${b?'Access disabled':'Waiting for approval'}</h2><p class="mute">${b?'Your access has been turned off. Please contact the admin.':'Your request has been sent to the admin. This screen updates automatically once a role is assigned.'}</p><p class="mute">${esc(me.email)}</p>${userBtn()}</div></main>`}
 function render(){
  if(!me)return;
- if(document.activeElement&&document.activeElement.id==='terms')return;
  if(!CAN[me.role]){$('#app').innerHTML=gate();return}
  const tabs=CAN[me.role];if(!tabs.includes(tab))tab='jobs';
- $('#app').innerHTML=`<header><div class="brand"><div class="logo">B</div><div><b>Best Mobile Repairing</b><small>${esc(me.name)} · ${cap(me.role)}</small></div></div>${userBtn()}</header>
+ $('#app').innerHTML=`${netBar()}<header><div class="brand"><div class="logo">B</div><div><b>Best Mobile Repairing</b><small>${esc(me.name)} · ${cap(me.role)}</small></div></div>${userBtn()}</header>
  <main>${{jobs:jobsView,new:newView,dash:dashView,close:closeView,supp:suppView,mine:mineView,staff:staffView}[tab]()}</main>
  <nav>${tabs.map(t=>`<button class="${tab===t?'on':''}" onclick="tab='${t}';render();scrollTo(0,0)"><svg viewBox="0 0 24 24">${ICON[t]}</svg>${t==='jobs'&&me.role==='technician'?'My jobs':LBL[t]}</button>`).join('')}</nav>`;
+ if(tab==='new'&&cleanMob(newDraft.mobile))checkCust(newDraft.mobile);
+}
+function liveRender(){
+ if(!me)return;
+ if(!CAN[me.role]){render();return}
+ if(tab==='new')return;
+ const ae=document.activeElement;
+ if(ae&&ae.id==='j_q'&&tab==='jobs'){renderJobsList();return}
+ if(ae&&$('main')&&$('main').contains(ae)&&/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))return;
+ render();
 }
 
 /* ---------- Jobs ---------- */
 function jobsView(){
+ const statuses=isMgr()?['all',...Object.keys(ST)]:['all','received','repair','ok','no'];
+ if(!statuses.includes(filter))filter='all';
+ return `<div class="row"><input id="j_q" style="flex:3" placeholder="Search name, mobile or receipt no." value="${esc(q)}" oninput="q=this.value;renderJobsList()"><button class="chip" onclick="quickJob()">+ Quick</button></div>
+ <div class="row scroll">${statuses.map(s=>`<button class="chip ${filter===s?'on':''}" onclick="filter='${s}';render()">${s==='all'?'All':ST[s]}</button>`).join('')}</div>
+ <div id="job_list">${jobsListHTML()}</div>`;
+}
+function jobsListHTML(){
  const ql=q.toLowerCase();
  const list=withHist(jobs).filter(j=>(filter==='all'?j.status!=='cancelled':j.status===filter)&&(!ql||[j.name,j.mobile,j.model,pv(j.no)].join(' ').toLowerCase().includes(ql)));
- return `<input placeholder="Search name, mobile or receipt no." value="${esc(q)}" oninput="q=this.value;render();const i=document.querySelector('main input');i.focus();i.setSelectionRange(99,99)">
- <div class="row scroll">${['all',...Object.keys(ST)].map(s=>`<button class="chip ${filter===s?'on':''}" onclick="filter='${s}';render()">${s==='all'?'All':ST[s]}</button>`).join('')}</div>
- ${list.map(jobCard).join('')||'<p class="empty">No jobs found</p>'}`;
+ return list.map(jobCard).join('')||'<p class="empty">No jobs found</p>';
 }
+function renderJobsList(){const el=$('#job_list');if(el)el.innerHTML=jobsListHTML()}
 function jobCard(j){
  const t=staff.find(s=>s.id===j.tech);let acts='';
  const mine=isMgr()||!j.tech||j.tech===me.uid;
@@ -104,22 +138,57 @@ function jobCard(j){
 }
 const dt=t=>t.toDate().toLocaleString('en-IN',{day:'2-digit',month:'short',year:'2-digit',hour:'numeric',minute:'2-digit'});
 const NONE='— select —';
-function markOk(id){partsForm('Repaired: parts used',[],a=>upd(id,{status:'ok',...partFields(a),doneAt:TS(),...who()}))}
-function markNo(id){ask('Cannot repair: reason',[{k:'reason',l:'Reason (required)',req:1}],v=>upd(id,{status:'no',reason:v.reason,part:'',partCost:0,parts:[],suppliers:[],doneAt:TS(),...who()}))}
-function deliver(id){const j=jobs.find(x=>x.id===id),bill=j.amount||0;
- ask('Collect payment',[{k:'bill',l:`Final bill ₹ (estimate ${est(j)})`,t:'number',v:bill||'',req:1},{k:'cash',l:'Received now in Cash ₹'+(j.advance?` (advance ${money(j.advance)} already taken)`:''),t:'number',v:Math.max(0,bill-(j.advance||0))},{k:'upi',l:'Received now by UPI / online ₹',t:'number',v:0},{k:'card',l:'Received now by Card ₹',t:'number',v:0},{k:'rest',l:'If some amount is left unpaid',o:['Udhaar (customer will pay later)','Discount (do not collect)']}],
- v=>{const b=Number(v.bill)||0,P=payOf(v),rec=P.sum+(j.advance||0),left=Math.max(0,b-rec),ud=left>0&&v.rest.startsWith('Udhaar');
-  return upd(id,{status:'delivered',bill:b,received:rec,mode:P.mode,pay:P.pay,deliveredAt:TS(),deliveredBy:me.name,credit:ud?left:0,due:ud?left:0,...(ud?{dueSince:TS()}:{})})})}
+function markOk(id){const j=jobs.find(x=>x.id===id);partsForm('Repaired: parts used',[],(a,tech)=>upd(id,{status:'ok',...partFields(a),doneAt:TS(),...(tech||who())}),{pickTech:isMgr(),techName:j&&j.techName})}
+function markNo(id){const j=jobs.find(x=>x.id===id),fields=[{k:'reason',l:'Reason (required)',req:1}];
+ if(isMgr())fields.push({k:'tech',l:'Checked by (Technician)',o:techOpts({...j,techName:j.techName||me.name})});
+ ask('Cannot repair: reason',fields,v=>{const t=v.tech?staff.find(x=>x.name===v.tech):null;
+  return upd(id,{status:'no',reason:v.reason,part:'',partCost:0,parts:[],suppliers:[],doneAt:TS(),...(t?{tech:t.id,techName:t.name}:who())})})}
+function deliver(id){
+ const j=jobs.find(x=>x.id===id),adv=j.advance||0,bill=j.status==='no'?0:(j.amount||0);
+ const initNet=bill-adv,initRf=initNet<0?Math.abs(initNet):0;
+ $('#modal').style.display='flex';
+ $('#mbody').innerHTML=`<h3 style="margin:0">Collect payment · ${pv(j.no)}</h3>
+ <p class="mute">${esc(j.name)} · ${esc(j.model)}${adv?` · Advance ${money(adv)}`:''}</p>
+ <label>Final bill ₹ (estimate ${esc(est(j))})</label><input id="d_bill" type="number" value="${bill}">
+ <div id="d_paybox">
+  <label>Received now in Cash ₹${adv?` (advance ${money(adv)} already taken)`:''}</label><input id="d_cash" type="number" value="${Math.max(0,initNet)}">
+  <label>Received now by UPI / online ₹</label><input id="d_upi" type="number" value="0">
+  <label>Received now by Card ₹</label><input id="d_card" type="number" value="0">
+  <label>If some amount is left unpaid</label><select id="d_rest"><option>Udhaar (customer will pay later)</option><option>Discount (do not collect)</option></select>
+ </div>
+ <div id="d_rfbox" style="${initRf?'':'display:none'}">
+  <label style="color:var(--no)">Advance to refund to customer ₹</label><input id="d_rf" type="number" value="${initRf}">
+  <label>Refund via</label><select id="d_rfm">${MODES.map(m=>`<option ${(j.advMode||'Cash')===m?'selected':''}>${m}</option>`).join('')}</select>
+ </div>
+ <p class="err" id="m_err"></p><button class="btn" id="m_ok">Save</button><button class="btn l" onclick="closeM()">Cancel</button>`;
+ $('#d_bill').oninput=()=>{const b=Number($('#d_bill').value)||0,net=b-adv;
+  if(net<0){$('#d_rfbox').style.display='block';$('#d_rf').value=Math.abs(net);$('#d_cash').value=0}
+  else{$('#d_rfbox').style.display='none';$('#d_rf').value=0;$('#d_cash').value=net}};
+ $('#m_ok').onclick=()=>withLock($('#m_ok'),async()=>{
+  if($('#d_bill').value.trim()===''){$('#m_err').textContent='Final bill is required';return}
+  const b=Number($('#d_bill').value)||0,rf=Number($('#d_rf').value)||0,rfm=$('#d_rfm').value||'Cash';
+  const P=payOf({cash:$('#d_cash').value,upi:$('#d_upi').value,card:$('#d_card').value});
+  if(rf>adv+P.sum){$('#m_err').textContent='Refund cannot exceed money received';return}
+  const rec=adv+P.sum-rf,left=Math.max(0,b-rec),ud=left>0&&$('#d_rest').value.startsWith('Udhaar');
+  try{
+   await upd(id,{status:'delivered',bill:b,received:rec,mode:P.mode,pay:P.pay,refund:rf,refundMode:rf?rfm:'',deliveredAt:TS(),deliveredBy:me.name,credit:ud?left:0,due:ud?left:0,...(ud?{dueSince:TS()}:{})});
+   if(rf>0)await addEntry({date:today(),kind:'expense',tag:'advRefund',job:id,note:`Advance refund ${pv(j.no)} ${j.name}`,amount:rf,mode:rfm,by:me.uid});
+   closeM();
+  }catch(e){$('#m_err').textContent='Could not save: '+e.message}
+ });
+}
 /* ---- multiple parts per job (old jobs: single part/supplier/partCost) ---- */
 const partsOf=j=>Array.isArray(j.parts)&&j.parts.length?j.parts:(j.part?[{part:j.part,supplier:j.supplier||'',cost:j.partCost||0}]:[]);
-// One row per part, shaped like a job (part, supplier, partCost) so supplier reports work unchanged.
 const PL=list=>list.flatMap(j=>partsOf(j).map(x=>({...j,part:x.part,supplier:x.supplier,partCost:Number(x.cost)||0})));
 const partFields=a=>{a=a.filter(x=>x.part||x.cost);return {parts:a,part:a.map(x=>x.part).join(', '),supplier:(a[0]&&a[0].supplier)||'',suppliers:[...new Set(a.map(x=>x.supplier).filter(Boolean))],partCost:a.reduce((t,x)=>t+(Number(x.cost)||0),0)}};
 const partsTxt=j=>partsOf(j).map(x=>`${esc(x.part)} <span class="mute">(${esc(x.supplier||'-')})</span>${isAdm()?' · '+money(x.cost):''}`).join('<br>');
-function partsForm(title,rows,onSave){
+function partsForm(title,rows,onSave,opts){
  const mg=isMgr(),list=mg?supNames():[...suppliers].sort((a,b)=>a.localeCompare(b));rows=rows.length?rows.map(x=>({...x})):[{part:'',supplier:'',cost:''}];
- const read=()=>rows.forEach((r,i)=>{r.part=$('#pp_'+i).value.trim();r.supplier=$('#ps_'+i).value.trim();r.cost=$('#pc_'+i).value});
+ let selTech=(opts&&opts.techName)||'';
+ const read=()=>{rows.forEach((r,i)=>{r.part=$('#pp_'+i).value.trim();r.supplier=$('#ps_'+i).value.trim();r.cost=$('#pc_'+i).value});if($('#pp_tech'))selTech=$('#pp_tech').value};
+ const tlist=opts&&opts.pickTech?techOpts({techName:selTech||me.name}):[];
  const draw=()=>{$('#modal').style.display='flex';$('#mbody').innerHTML=`<h3 style="margin:0">${esc(title)}</h3><p class="mute">Add every part used. Each part can be from a different supplier.${mg?'':' Ask the manager to add a new supplier.'}</p>
+  ${opts&&opts.pickTech?`<label>Repaired by (Technician)</label><select id="pp_tech">${tlist.map(n=>`<option value="${esc(n)}" ${n===(selTech||me.name)?'selected':''}>${esc(n)}</option>`).join('')}</select>`:''}
   ${rows.map((r,i)=>`<div class="box" style="padding:10px"><div class="top"><b>Part ${i+1}</b>${rows.length>1?`<button class="chip" onclick="window._pDel(${i})">Remove</button>`:''}</div>
   <label>Part name</label><input id="pp_${i}" value="${esc(r.part)}" placeholder="e.g. Display, Battery">
   <label>Supplier</label>${mg?`<input id="ps_${i}" list="psups" value="${esc(r.supplier)}">`:`<select id="ps_${i}"><option value="">${NONE}</option>${list.map(n=>`<option value="${esc(n)}" ${kk(n)===kk(r.supplier)?'selected':''}>${esc(n)}</option>`).join('')}</select>`}
@@ -127,17 +196,18 @@ function partsForm(title,rows,onSave){
   <datalist id="psups">${list.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
   ${rows.length<5?'<button class="chip" onclick="window._pAdd()">+ Add another part</button>':''}
   <p class="err" id="m_err"></p><button class="btn" id="m_ok">Save</button><button class="btn l" onclick="closeM()">Cancel</button>`;
-  $('#m_ok').onclick=async()=>{read();const a=rows.filter(r=>r.part||Number(r.cost));
-   if(a.some(r=>!r.part))return $('#m_err').textContent='Please type the part name';
-   if(a.some(r=>!r.supplier))return $('#m_err').textContent='Please choose the supplier for every part';
+  $('#m_ok').onclick=()=>withLock($('#m_ok'),async()=>{read();const a=rows.filter(r=>r.part||Number(r.cost));
+   if(a.some(r=>!r.part)){$('#m_err').textContent='Please type the part name';return}
+   if(a.some(r=>!r.supplier)){$('#m_err').textContent='Please choose the supplier for every part';return}
    a.forEach(r=>{r.supplier=mg?canonSup(r.supplier):r.supplier;r.cost=Number(r.cost)||0});
-   try{if(mg)for(const r of a)await ensureSup(r.supplier);await onSave(a);closeM()}catch(e){$('#m_err').textContent='Could not save: '+e.message}}};
+   const t=selTech&&selTech!=='-'?staff.find(x=>x.name===selTech):null;
+   try{if(mg)for(const r of a)await ensureSup(r.supplier);await onSave(a,t?{tech:t.id,techName:t.name}:null);closeM()}catch(e){$('#m_err').textContent='Could not save: '+e.message}})};
  window._pAdd=()=>{read();rows.push({part:'',supplier:'',cost:''});draw()};window._pDel=i=>{read();rows.splice(i,1);draw()};draw()}
 
 /* ---- split payment: delivery money by mode (old jobs: one mode) ---- */
 const delPay=(j,m)=>j.pay?(Number(j.pay[m])||0):(j.mode===m?Math.max(0,(j.received||0)-(j.advance||0)):0);
 const payOf=(v)=>{const p={Cash:Number(v.cash)||0,UPI:Number(v.upi)||0,Card:Number(v.card)||0},nz=MODES.filter(m=>p[m]);return {pay:p,mode:nz.length===1?nz[0]:nz.length?'Split':'Cash',sum:p.Cash+p.UPI+p.Card}};
-const payTxt=j=>{const a=[];if(j.advance)a.push(`Advance ${money(j.advance)} (${esc(j.advMode||'Cash')})`);MODES.forEach(m=>{const x=delPay(j,m);if(x)a.push(`${m} ${money(x)}`)});if(j.duePaid)a.push(`Udhaar paid later ${money(j.duePaid)}`);return a.join(' + ')||money(0)};
+const payTxt=j=>{const a=[];if(j.advance)a.push(`Advance ${money(j.advance)} (${esc(j.advMode||'Cash')})`);MODES.forEach(m=>{const x=delPay(j,m);if(x)a.push(`${m} ${money(x)}`)});if(j.refund)a.push(`Refund ${money(j.refund)} (${esc(j.refundMode||'Cash')})`);if(j.duePaid)a.push(`Udhaar paid later ${money(j.duePaid)}`);return a.join(' + ')||money(0)};
 
 /* ---- admin: edit any job, with history ---- */
 const F={techName:'Technician',reason:'Reason',name:'Name',mobile:'Mobile',model:'Model',problem:'Problem',bill:'Final bill',advance:'Advance',advMode:'Advance mode',status:'Status',received:'Received',credit:'Udhaar',part:'Parts',partCost:'Parts cost'};
@@ -146,7 +216,8 @@ const histAdd=(j,nw)=>{const ch=Object.keys(F).filter(k=>k in nw&&String(nw[k]??
  if(nw.parts&&pt(partsOf(j))!==pt(nw.parts)){const i=ch.findIndex(c=>c.startsWith('Parts:'));if(i>=0)ch.splice(i,1);ch.push(`Parts: ${pt(partsOf(j))||'-'} → ${pt(nw.parts)||'-'}`)}
  if(MODES.some(m=>nw.pay&&delPay(j,m)!==(nw.pay[m]||0)))ch.push('Payment: '+MODES.map(m=>m+' '+delPay(j,m)).join(', ')+' → '+MODES.map(m=>m+' '+(nw.pay[m]||0)).join(', '));
  return ch.length?{edits:[...(j.edits||[]),{at:new Date().toISOString(),by:me.name,ch:ch.join('; ')}]}:null};
-function editJob(id){const j=jobs.find(x=>x.id===id),dv=j.status==='delivered',ud=!!j.credit;
+function editJob(id){const j=jobs.find(x=>x.id===id)||Object.values(HC).flat().find(x=>x.id===id);if(!j)return;
+ const dv=j.status==='delivered',ud=!!j.credit;
  const stO=dv?['Delivered','Repaired (not delivered)','Cannot repair (not delivered)']:[];
  ask('Edit '+pv(j.no)+' (admin)',[{k:'name',l:'Customer name',v:j.name,req:1},{k:'mobile',l:'Mobile',v:j.mobile,req:1},{k:'model',l:'Model',v:j.model,req:1},{k:'problem',l:'Problem',v:j.problem,req:1},
   ...(j.techName||j.tech||['ok','no','delivered'].includes(j.status)?[{k:'tech',l:'Technician (who repaired)',o:techOpts(j)}]:[]),...(j.reason||j.status==='no'?[{k:'reason',l:'Reason (cannot repair)',v:j.reason||''}]:[]),
@@ -157,16 +228,16 @@ function editJob(id){const j=jobs.find(x=>x.id===id),dv=j.status==='delivered',u
   const nw={name:v.name,mobile:mob,model:v.model,problem:v.problem,advance:Number(v.advance)||0,advMode:v.advMode};
   if('tech' in v&&v.tech!==(j.techName||'-')){const t=staff.find(x=>x.name===v.tech);nw.techName=t?t.name:null;nw.tech=t?t.id:null}if('reason' in v)nw.reason=v.reason;
   if(dv){const b=Number(v.bill)||0,P=payOf(v);
-   if(v.st==='Delivered'){const rec=nw.advance+P.sum,cr=v.rest.startsWith('Udhaar')?Math.max(0,b-rec):0;Object.assign(nw,{bill:b,pay:P.pay,mode:P.mode,received:rec,credit:cr,due:Math.max(0,cr-(j.duePaid||0)-(j.writtenOff||0))});if(cr&&!j.dueSince)nw.dueSince=j.deliveredAt||TS()}
+   if(v.st==='Delivered'){const rec=Math.max(0,nw.advance+P.sum-(j.refund||0)),cr=v.rest.startsWith('Udhaar')?Math.max(0,b-rec):0;Object.assign(nw,{bill:b,pay:P.pay,mode:P.mode,received:rec,credit:cr,due:Math.max(0,cr-(j.duePaid||0)-(j.writtenOff||0))});if(cr&&!j.dueSince)nw.dueSince=j.deliveredAt||TS()}
    else{if(!confirm('Move this phone back to "not delivered"? Its delivery payment will be removed.'))throw new Error('Cancelled');
-    Object.assign(nw,{status:v.st.startsWith('Repaired')?'ok':'no',bill:b,pay:null,mode:null,received:nw.advance,credit:0,due:0,deliveredAt:null})}}
+    Object.assign(nw,{status:v.st.startsWith('Repaired')?'ok':'no',bill:b,pay:null,mode:null,received:nw.advance,refund:0,refundMode:'',credit:0,due:0,deliveredAt:null})}}
   const h=histAdd(j,nw);if(!h)return;await upd(id,{...nw,...h})});
  const info=document.createElement('div');info.className='box';info.style.padding='10px';
- info.innerHTML=`<b>Technician's work</b>${line('Technician',esc(j.techName||'-'))}${line('Repaired on',j.doneAt&&j.doneAt.toDate?esc(j.doneAt.toDate().toLocaleString('en-IN')):'-')}${partsOf(j).length?`<p class="mute" style="margin:6px 0">${partsTxt(j)}</p>`:'<p class="mute">No parts</p>'}${j.status!=='received'?`<button class="chip" onclick="editParts('${j.id}')">Edit parts</button>`:''}`;
+ info.innerHTML=`<b>Technician's work</b>${line('Technician',esc(j.techName||'-'))}${line('Repaired on',j.doneAt&&j.doneAt.toDate?esc(j.doneAt.toDate().toLocaleString('en-IN')):'-')}${j.refund?line('Advance refunded',money(j.refund)+' ('+esc(j.refundMode||'Cash')+')'):''}${partsOf(j).length?`<p class="mute" style="margin:6px 0">${partsTxt(j)}</p>`:'<p class="mute">No parts</p>'}${j.status!=='received'?`<button class="chip" onclick="editParts('${j.id}')">Edit parts</button>`:''}`;
  $('#mbody').insertBefore(info,$('#mbody').children[1])}
 const techOpts=j=>{const cur=j.techName||'-',l=staff.filter(x=>['technician','manager','admin'].includes(x.role)).map(x=>x.name);return [cur,...l.filter(n=>n!==cur)]};
-function editParts(id){const j=jobs.find(x=>x.id===id);partsForm('Edit parts '+pv(j.no),partsOf(j),async a=>{const nw=partFields(a),h=histAdd(j,nw);if(h)await upd(id,{...nw,...h})})}
-function showEdits(id){const j=jobs.find(x=>x.id===id);$('#modal').style.display='flex';
+function editParts(id){const j=jobs.find(x=>x.id===id)||Object.values(HC).flat().find(x=>x.id===id);if(!j)return;partsForm('Edit parts '+pv(j.no),partsOf(j),async a=>{const nw=partFields(a),h=histAdd(j,nw);if(h)await upd(id,{...nw,...h})})}
+function showEdits(id){const j=jobs.find(x=>x.id===id)||Object.values(HC).flat().find(x=>x.id===id);if(!j)return;$('#modal').style.display='flex';
  $('#mbody').innerHTML=`<h3 style="margin:0">Edit history ${pv(j.no)}</h3>${[...(j.edits||[])].reverse().map(e=>`<div class="box" style="padding:10px"><b>${esc(new Date(e.at).toLocaleString('en-IN'))} · ${esc(e.by)}</b><p class="mute">${esc(e.ch)}</p></div>`).join('')}<button class="btn l" onclick="closeM()">Close</button>`}
 const billOf=j=>j.bill||j.amount||0,shortOf=j=>Math.max(0,billOf(j)-(j.received||0)-(j.credit||0));
 function collectDue(id){const j=jobs.find(x=>x.id===id);ask('Udhaar payment: '+j.name+' '+pv(j.no),[{k:'cash',l:`Cash received ₹ (pending ${money(j.due)})`,t:'number',v:j.due},{k:'upi',l:'UPI / online received ₹',t:'number',v:0},{k:'card',l:'Card received ₹',t:'number',v:0}],async v=>{
@@ -176,7 +247,6 @@ function collectDue(id){const j=jobs.find(x=>x.id===id);ask('Udhaar payment: '+j
 function writeOff(id){const j=jobs.find(x=>x.id===id);if(confirm(`Write off ${money(j.due)} udhaar of ${j.name} (${pv(j.no)})? It will be treated as a discount.`))upd(id,{writtenOff:(j.writtenOff||0)+j.due,due:0})}
 const dueMsg=(name,items)=>`नमस्ते ${name} जी, Best Mobile Repairing से।\n`+items.map(j=>`${j.model} (receipt ${pv(j.no)}): ₹${j.due} बाकी`).join('\n')+(items.length>1?`\nकुल: ₹${items.reduce((t,j)=>t+j.due,0)}`:'')+`\nकृपया जल्द जमा करें। Cash या UPI दोनों चलेंगे। धन्यवाद 🙏`;
 const waLink=(mob,t)=>{let n=String(mob).replace(/\D/g,'');if(n.length===10)n='91'+n;return `https://wa.me/${n}?text=${encodeURIComponent(t)}`};
-// Phones delivered with money left unpaid but saved as "discount" (e.g. before udhaar existed). Admin can turn them into udhaar.
 function oldShort(){if(!isAdm())return '';const L=jobs.filter(j=>j.status==='delivered'&&!j.credit&&!j.writtenOff&&shortOf(j)>0).sort((a,b)=>b.no-a.no);if(!L.length)return '';
  return `<div class="box"><b>Unpaid amount saved as discount (${L.length})</b><p class="mute">If any of these customers still has to pay, press "Make udhaar" and they will come into the udhaar list.</p>${L.map(j=>`<div class="top" style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span>${esc(j.name)}<br><span class="mute">${pv(j.no)} · ${esc(j.model)} · ${esc(j.deliveredAt&&j.deliveredAt.toDate?j.deliveredAt.toDate().toLocaleDateString('en-IN'):'')}</span></span><span style="text-align:right"><b style="color:var(--ink)">${money(shortOf(j))}</b><br><button class="chip" onclick="makeUdhaar('${j.id}')">Make udhaar</button></span></div>`).join('')}</div>`}
 function makeUdhaar(id){const j=jobs.find(x=>x.id===id),a=shortOf(j);if(!confirm(`Add ${money(a)} of ${j.name} (${pv(j.no)}) to the udhaar list?`))return;
@@ -192,25 +262,52 @@ function udhaarView(){
  <div><a class="btn" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="${esc(waLink(g.mobile,dueMsg(g.name,g.items)))}">WhatsApp reminder</a></div></div>`).join('')||'<p class="empty">No udhaar pending 🎉</p>');
 }
 
-/* ---------- New job ---------- */
-function newView(){
- return `<div class="box"><h2>New repair job</h2><p class="mute">A receipt number is generated automatically.</p>
- <label>Customer name</label><input id="n_name"><label>Mobile number</label><input id="n_mobile" type="tel" inputmode="numeric" maxlength="16">
- <label>Model</label><input id="n_model"><label>Problem</label><input id="n_problem" list="probs"><datalist id="probs">${['Broken display','Battery','Charging port','Speaker / Mic','Software / Hang','Water damage','Network / SIM','Camera'].map(p=>`<option>${p}`).join('')}</datalist>
- <div class="row"><div><label>Estimate (₹ or text, e.g. Call)</label><input id="n_amount" placeholder="500 or Call"></div><div><label>Advance ₹</label><input id="n_advance" type="number"></div></div>
- <label>Advance paid by</label><select id="n_advmode">${MODES.map(m=>`<option>${m}`).join('')}</select>
- <label>Other (SIM, cover, memory card...)</label><input id="n_other">
- <label>Photos (optional, up to 2)</label><input id="n_photos" type="file" accept="image/*" multiple>
- <p class="err" id="n_err"></p><button class="btn full" onclick="saveJob()">Create receipt</button></div>`;
+/* ---------- New job + Customer auto-fill / Udhaar alert ---------- */
+function checkCust(val){
+ const mob=cleanMob(val),box=$('#cust_info');
+ if(!mob){if(box)box.innerHTML='';return}
+ const show=list=>{
+  if(cleanMob(newDraft.mobile)!==mob)return;
+  const el=$('#cust_info');if(!el)return;
+  if(!list.length){el.innerHTML='';return}
+  const sorted=[...list].sort((a,b)=>(b.no||0)-(a.no||0)),latest=sorted[0];
+  if(!newDraft.name.trim()&&latest.name){newDraft.name=latest.name;const ni=$('#n_name');if(ni&&!ni.value.trim())ni.value=latest.name}
+  const dueJobs=sorted.filter(j=>j.due>0),dueSum=dueJobs.reduce((t,j)=>t+j.due,0);
+  const hist=sorted.slice(0,3).map(j=>`${pv(j.no)} ${esc(j.model)} (${esc(ST[j.status]||j.status)})`).join(' · ');
+  el.innerHTML=`<div class="box" style="margin:8px 0 0;padding:10px;border-left:4px solid ${dueSum?'var(--no)':'var(--acc)'}"><b style="color:${dueSum?'var(--no)':'var(--acc)'}">${dueSum?`⚠️ Pending Udhaar: ${money(dueSum)}`:`Repeat customer (${sorted.length} previous job${sorted.length>1?'s':''})`}</b>${dueSum?`<div class="mute" style="color:var(--no)">${dueJobs.map(j=>`${pv(j.no)} ${esc(j.model)}: ${money(j.due)}`).join(', ')}</div>`:''}<div class="mute">${hist}</div></div>`;
+ };
+ const local=jobs.filter(j=>j.mobile===mob);
+ if(HC[mob]){show(mergeUnique(local,HC[mob]));return}
+ if(local.length)show(local);
+ jobsByMobile(mob).then(r=>{HC[mob]=r;show(mergeUnique(jobs.filter(j=>j.mobile===mob),r))}).catch(()=>{});
 }
-async function saveJob(){
- const g=i=>$('#n_'+i).value.trim();
- if(!g('name')||!g('mobile')||!g('model')||!g('problem'))return $('#n_err').textContent='Name, mobile, model and problem are required';
- const mob=cleanMob(g('mobile'));if(!mob)return $('#n_err').textContent='Mobile number must be 10 digits';
- const photos=await Promise.all([...$('#n_photos').files].slice(0,2).map(shrink));
- const no=await nextNo();
- const data={no,name:g('name'),mobile:mob,model:g('model'),problem:g('problem'),...parseEst(g('amount')),advance:Number(g('advance'))||0,advMode:$('#n_advmode').value,other:g('other'),tech:null,techName:null,status:'received',photos,by:me.uid,byName:me.name};
- await addJob(data);tab='jobs';filter='all';render();done(data);
+function newView(){
+ const d=newDraft;
+ return `<div class="box"><h2>New repair job</h2><p class="mute">A receipt number is generated automatically.</p>
+ <label>Mobile number</label><input id="n_mobile" type="tel" inputmode="numeric" maxlength="16" value="${esc(d.mobile)}" oninput="newDraft.mobile=this.value;checkCust(this.value)">
+ <div id="cust_info"></div>
+ <label>Customer name</label><input id="n_name" value="${esc(d.name)}" oninput="newDraft.name=this.value">
+ <label>Model</label><input id="n_model" value="${esc(d.model)}" oninput="newDraft.model=this.value">
+ <label>Problem</label><input id="n_problem" list="probs" value="${esc(d.problem)}" oninput="newDraft.problem=this.value"><datalist id="probs">${['Broken display','Battery','Charging port','Speaker / Mic','Software / Hang','Water damage','Network / SIM','Camera'].map(p=>`<option>${p}`).join('')}</datalist>
+ <div class="row"><div><label>Estimate (₹ or text, e.g. Call)</label><input id="n_amount" placeholder="500 or Call" value="${esc(d.amount)}" oninput="newDraft.amount=this.value"></div><div><label>Advance ₹</label><input id="n_advance" type="number" value="${esc(d.advance)}" oninput="newDraft.advance=this.value"></div></div>
+ <label>Advance paid by</label><select id="n_advmode" onchange="newDraft.advMode=this.value">${MODES.map(m=>`<option ${d.advMode===m?'selected':''}>${m}</option>`).join('')}</select>
+ <label>Other (SIM, cover, memory card...)</label><input id="n_other" value="${esc(d.other)}" oninput="newDraft.other=this.value">
+ <label>Photos (optional, up to 2)</label><input id="n_photos" type="file" accept="image/*" multiple>
+ <p class="err" id="n_err"></p><button class="btn full" onclick="saveJob(this)">Create receipt</button></div>`;
+}
+async function saveJob(btn){
+ return withLock(btn,async()=>{
+  const g=i=>$('#n_'+i).value.trim();
+  if(!g('name')||!g('mobile')||!g('model')||!g('problem'))return $('#n_err').textContent='Name, mobile, model and problem are required';
+  const mob=cleanMob(g('mobile'));if(!mob)return $('#n_err').textContent='Mobile number must be 10 digits';
+  const photos=(await Promise.all([...$('#n_photos').files].slice(0,2).map(shrink))).filter(Boolean);
+  let no;
+  try{no=await nextNo()}catch(e){return $('#n_err').textContent=!navigator.onLine?'Internet is required to generate a new receipt number.':'Could not create receipt: '+e.message}
+  const data={no,name:g('name'),mobile:mob,model:g('model'),problem:g('problem'),...parseEst(g('amount')),advance:Number(g('advance'))||0,advMode:$('#n_advmode').value,other:g('other'),tech:null,techName:null,status:'received',photos,by:me.uid,byName:me.name};
+  try{await addJob(data)}catch(e){return $('#n_err').textContent='Could not save: '+e.message}
+  newDraft={name:'',mobile:'',model:'',problem:'',amount:'',advance:'',advMode:'Cash',other:''};
+  tab='jobs';filter='all';render();done(data);
+ },'Creating...');
 }
 
 /* ---------- Dashboard ---------- */
@@ -218,10 +315,11 @@ function overView(){
  const c=s=>jobs.filter(j=>j.status===s).length;
  const td=jobs.filter(j=>j.status==='delivered'&&sameDay(j.deliveredAt));
  const earn=td.reduce((a,j)=>a+(j.received||0),0),cost=td.reduce((a,j)=>a+(j.partCost||0),0),cred=td.reduce((a,j)=>a+(j.credit||0),0);
+ const d=today(),tdExp=entries.filter(e=>e.date===d&&isShopExp(e)).reduce((a,e)=>a+(e.amount||0),0),tdInc=entries.filter(e=>e.date===d&&isOtherInc(e)).reduce((a,e)=>a+(e.amount||0),0);
  const old=jobs.filter(j=>['ok','no'].includes(j.status)&&j.updatedAt&&Date.now()-j.updatedAt.toDate()>15*864e5);
  const tech={};jobs.filter(j=>j.tech&&['ok','delivered'].includes(j.status)).forEach(j=>{const k=j.techName||(staff.find(s=>s.id===j.tech)||{}).name||'Unknown';tech[k]=(tech[k]||0)+1});
  const card=(l,v)=>`<div class="box"><span>${l}</span><b>${v}</b></div>`;
- return `<div class="grid">${card('Pending',c('received')+c('repair'))}${card('Ready for delivery',c('ok')+c('no'))}${card("Today's collection",money(earn))}${isAdm()?card("Today's profit",money(earn+cred-cost)):card('Delivered today',td.length)}</div>${(()=>{const d=jobs.filter(j=>j.due>0);return d.length?`<div class="box" onclick="rview='udhaar';render()" style="cursor:pointer"><div class="top"><span>Udhaar pending (${d.length})</span><b style="color:var(--no);font-size:18px">${money(d.reduce((t,j)=>t+j.due,0))}</b></div></div>`:''})()}
+ return `<div class="grid">${card('Pending',c('received')+c('repair'))}${card('Ready for delivery',c('ok')+c('no'))}${card("Today's collection",money(earn))}${isAdm()?card("Today's net profit",money(earn+cred-cost+tdInc-tdExp)):card('Delivered today',td.length)}</div>${(()=>{const d=jobs.filter(j=>j.due>0);return d.length?`<div class="box" onclick="rview='udhaar';render()" style="cursor:pointer"><div class="top"><span>Udhaar pending (${d.length})</span><b style="color:var(--no);font-size:18px">${money(d.reduce((t,j)=>t+j.due,0))}</b></div></div>`:''})()}
  ${old.length?`<div class="box"><b class="err">Not collected for 15+ days (${old.length})</b><p class="mute">${old.map(j=>pv(j.no)+' '+esc(j.name)).join(', ')}</p></div>`:''}
  <div class="box"><b>Technician performance</b>${Object.entries(tech).map(([id,n])=>`<div class="top" style="margin-top:8px"><span>${esc(id)}</span><b>${n} jobs</b></div>`).join('')||'<p class="mute">No completed jobs yet</p>'}</div>`;
 }
@@ -236,7 +334,7 @@ function teamList(){
 }
 
 /* ---------- Photos ---------- */
-function shrink(f){return new Promise(res=>{const i=new Image();i.onload=()=>{const r=Math.min(1,480/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*r;c.height=i.height*r;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(i.src);res(c.toDataURL('image/jpeg',.45))};i.src=URL.createObjectURL(f)})}
+function shrink(f){return new Promise(res=>{const i=new Image();const u=URL.createObjectURL(f);i.onload=()=>{const r=Math.min(1,480/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*r;c.height=i.height*r;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.45))};i.onerror=()=>{URL.revokeObjectURL(u);res(null)};i.src=u})}
 function cleanup(){jobs.filter(j=>j.photos&&j.photos.length&&j.status==='delivered'&&j.deliveredAt&&j.deliveredAt.toDate&&Date.now()-j.deliveredAt.toDate()>30*864e5).forEach(j=>purgePhotos(j.id))}
 
 /* ---------- Print + WhatsApp ---------- */
@@ -255,91 +353,188 @@ function printJob(no){const j=REG[no];const d=(j.createdAt&&j.createdAt.toDate?j
  w.document.write(`<html><head><meta charset="utf-8"><title>${pv(j.no)}</title><style>@page{size:58mm auto;margin:2mm}body{font:12px/1.4 sans-serif;width:48mm;margin:0 auto;color:#000}h2{font-size:15px}.t{font-size:10px;white-space:pre-wrap;margin-top:4px}h2,p{margin:2px 0;text-align:center}table{width:100%;border-collapse:collapse}td{padding:2px 0;vertical-align:top}td:first-child{width:30%;color:#444}hr{border:0;border-top:1px dashed #000}</style></head><body><h2>Best Mobile Repairing</h2><p>Repair receipt</p><hr><table>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table><hr><p style="font-size:11px">Please bring this receipt when collecting your phone.</p>${settings.terms?`<hr><div class="t">${esc(settings.terms)}</div>`:''}<script>onload=()=>print()<\/script></body></html>`);w.document.close()}
 
 /* ---------- Modal ---------- */
-function ask(title,fields,onOk){
+function ask(title,fields,onOk,extraHtml=''){
  $('#modal').style.display='flex';
- $('#mbody').innerHTML=`<h3 style="margin:0">${esc(title)}</h3>${fields.map(f=>`<label>${esc(f.l)}</label>${f.o?`<select id="m_${f.k}">${f.o.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:`<input id="m_${f.k}" type="${f.t||'text'}" value="${esc(f.v??'')}" ${f.list?`list="${f.list}"`:''}>`}`).join('')}
- <datalist id="sups">${supNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist><p class="err" id="m_err"></p><button class="btn" id="m_ok">Save</button><button class="btn l" onclick="closeM()">Cancel</button>`;
- $('#m_ok').onclick=async()=>{const v={};for(const f of fields){v[f.k]=$('#m_'+f.k).value.trim();if(f.req&&!v[f.k])return $('#m_err').textContent='This field is required'}
-  try{await onOk(v);closeM()}catch(e){$('#m_err').textContent='Could not save: '+e.message}};
+ $('#mbody').innerHTML=`<h3 style="margin:0">${esc(title)}</h3>${fields.map(f=>`<label>${esc(f.l)}</label>${f.o?`<select id="m_${f.k}">${f.o.map(o=>`<option value="${esc(o)}" ${o===f.v?'selected':''}>${esc(o)}</option>`).join('')}</select>`:`<input id="m_${f.k}" type="${f.t||'text'}" value="${esc(f.v??'')}" ${f.list?`list="${f.list}"`:''}>`}`).join('')}
+ <datalist id="sups">${supNames().map(n=>`<option value="${esc(n)}">`).join('')}</datalist><p class="err" id="m_err"></p><button class="btn" id="m_ok">Save</button>${extraHtml}<button class="btn l" onclick="closeM()">Cancel</button>`;
+ $('#m_ok').onclick=()=>withLock($('#m_ok'),async()=>{const v={};for(const f of fields){v[f.k]=$('#m_'+f.k).value.trim();if(f.req&&!v[f.k]){$('#m_err').textContent='This field is required';return}}
+  try{await onOk(v);closeM()}catch(e){$('#m_err').textContent='Could not save: '+e.message}});
 }
 const closeM=()=>$('#modal').style.display='none';
 
 /* ---------- Quick job, Day close, Suppliers ---------- */
 const MODES=['Cash','UPI','Card'],today=()=>new Date().toLocaleDateString('en-CA'),dayOf=t=>t&&t.toDate?t.toDate().toLocaleDateString('en-CA'):'';
 const kk=x=>String(x||'').trim().toLowerCase();
-const supNames=()=>{const m=new Map();[...suppliers,...purchases.map(p=>p.supplier),...PL(jobs).map(j=>j.supplier).filter(Boolean)].forEach(n=>{const k=kk(n);if(k&&!m.has(k))m.set(k,String(n).trim())});return [...m.values()].sort((a,b)=>a.localeCompare(b))};
+const supNames=()=>{const m=new Map();[...suppliers,...purchases.map(p=>p.supplier),...PL(allPartJobs()).map(j=>j.supplier).filter(Boolean)].forEach(n=>{const k=kk(n);if(k&&!m.has(k))m.set(k,String(n).trim())});return [...m.values()].sort((a,b)=>a.localeCompare(b))};
 const diffTxt=n=>n===0?'Matched ✓':(n>0?'Excess ':'Short ')+money(Math.abs(n));
 const line=(l,v,c)=>`<div class="top" style="margin:6px 0"><span>${l}</span><b style="color:${c||'var(--ink)'}">${v}</b></div>`;
 function quickJob(){ask('Quick job (direct entry)',[{k:'name',l:'Customer name',req:1},{k:'mobile',l:'Mobile number',t:'tel',req:1},{k:'model',l:'Model',req:1},{k:'problem',l:'Problem',req:1},{k:'amount',l:'Estimate (₹ or text, e.g. Call)'}],async v=>{
  const mob=cleanMob(v.mobile);if(!mob)throw new Error('Mobile number must be 10 digits');
- const no=await nextNo();const d={no,name:v.name,mobile:mob,model:v.model,problem:v.problem,...parseEst(v.amount),advance:0,other:'',tech:me.uid,techName:me.name,status:'repair',direct:true,photos:[],by:me.uid};
+ const no=await nextNo().catch(()=>{throw new Error(!navigator.onLine?'Internet is required to generate a new receipt number.':'Could not get receipt number')});
+ const d={no,name:v.name,mobile:mob,model:v.model,problem:v.problem,...parseEst(v.amount),advance:0,advMode:'Cash',other:'',tech:me.uid,techName:me.name,status:'repair',direct:true,photos:[],by:me.uid,byName:me.name};
  await addJob(d);setTimeout(()=>done(d),60)})}
-function dayFigures(d){
- const dj=jobs.filter(j=>j.status==='delivered'&&dayOf(j.deliveredAt)===d);
- const nj=jobs.filter(j=>dayOf(j.createdAt)===d),adv=m=>advBy(nj,m);
+
+const isAdvRef=e=>e.tag==='advRefund'||(e.kind==='expense'&&!e.tag&&/^Advance refund /.test(e.note||''));
+const isShopExp=e=>e.kind==='expense'&&!isAdvRef(e);
+const isOtherInc=e=>e.kind==='income'&&e.tag!=='udhaar';
+const isWd=e=>e.kind==='withdrawal';
+
+function dayFigures(d,L){
+ const src=L||jobs;
+ const dj=src.filter(j=>j.status==='delivered'&&dayOf(j.deliveredAt)===d);
+ const nj=src.filter(j=>dayOf(j.createdAt)===d),adv=m=>advBy(nj,m);
  const bal=m=>dj.reduce((a,j)=>a+delPay(j,m),0);
  const en=entries.filter(e=>e.date===d),pu=purchases.filter(p=>p.date===d&&p.paid>0),rf=purchases.filter(p=>p.date===d&&p.refund>0),rfm=m=>rf.filter(p=>p.mode===m).reduce((a,p)=>a+p.refund,0);
  const inc=m=>en.filter(e=>e.kind==='income'&&e.mode===m).reduce((a,e)=>a+e.amount,0);
- const g={del:bal('Cash'),adv:adv('Cash'),ud:en.filter(e=>e.tag==='udhaar'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0),rf:rfm('Cash'),exp:en.filter(e=>e.kind==='expense'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0),sup:pu.filter(p=>p.mode==='Cash').reduce((a,p)=>a+p.paid,0)};g.inc=inc('Cash')-g.ud;
- const out=en.filter(e=>e.kind==='expense'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0)+pu.filter(p=>p.mode==='Cash').reduce((a,p)=>a+p.paid,0);
- return {en,pu,rf,cashIn:bal('Cash')+adv('Cash')+inc('Cash')+rfm('Cash'),upi:bal('UPI')+adv('UPI')+inc('UPI')+rfm('UPI'),card:bal('Card')+adv('Card')+inc('Card')+rfm('Card'),cashOut:out,g};
+ const arf=m=>en.filter(e=>isAdvRef(e)&&e.mode===m).reduce((a,e)=>a+e.amount,0);
+ const g={del:bal('Cash'),adv:adv('Cash'),ud:en.filter(e=>e.tag==='udhaar'&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0),rf:rfm('Cash'),
+  exp:en.filter(e=>isShopExp(e)&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0),
+  wd:en.filter(e=>isWd(e)&&e.mode==='Cash').reduce((a,e)=>a+e.amount,0),
+  arf:arf('Cash'),
+  sup:pu.filter(p=>p.mode==='Cash').reduce((a,p)=>a+p.paid,0)};
+ g.inc=inc('Cash')-g.ud;
+ const out=g.exp+g.wd+g.arf+g.sup;
+ return {en,pu,rf,cashIn:bal('Cash')+adv('Cash')+inc('Cash')+rfm('Cash'),upi:bal('UPI')+adv('UPI')+inc('UPI')+rfm('UPI')-arf('UPI'),card:bal('Card')+adv('Card')+inc('Card')+rfm('Card')-arf('Card'),cashOut:out,g};
 }
 let cdate=null;
 function closeView(){
- const d=cdate||(cdate=today()),f=dayFigures(d),cl=closes.find(c=>c.date===d);
+ const d=cdate||(cdate=today()),L=rangeJobs('d'+d,dayRange(d));
+ const h=`<div class="box"><label style="margin-top:0">Date</label><input type="date" value="${d}" max="${today()}" onchange="cdate=this.value;closeDraft={date:'',open:null,cnt:''};render()"></div>`;
+ if(!L)return h+'<p class="empty">Loading day data...</p>';
+ const f=dayFigures(d,L),cl=closes.find(c=>c.date===d);
  const prev=[...closes].filter(c=>c.date<d).sort((a,b)=>b.date.localeCompare(a.date))[0];
- const open=cl?cl.opening:(prev?prev.counted:0),exp=open+f.cashIn-f.cashOut;
- return `<div class="box"><label style="margin-top:0">Date</label><input type="date" value="${d}" max="${today()}" onchange="cdate=this.value;render()"></div>
+ const defOpen=cl?cl.opening:(prev?prev.counted:0);
+ const open=(!cl&&closeDraft.date===d&&closeDraft.open!==null)?closeDraft.open:defOpen;
+ const cnt=(cl?cl.counted:(closeDraft.date===d?closeDraft.cnt:''));
+ const exp=(Number(open)||0)+f.cashIn-f.cashOut;
+ const canEdit=!cl;
+ return `${h}
  <div class="box"><h2>Cash drawer ${cl?'<span class="badge s-delivered">Closed</span>':''}</h2>
- <label>Opening cash ₹</label><input id="c_open" type="number" value="${open}" ${cl?'disabled':''} oninput="upClose()">
+ <label>Opening cash ₹</label><input id="c_open" type="number" value="${esc(open)}" ${cl?'disabled':''} oninput="closeDraft={date:cdate,open:this.value,cnt:$('#c_cnt').value};upClose()">
  <p class="mute" style="margin:8px 0 2px">Cash in</p>${line('Phones delivered (cash)','+ '+money(f.g.del))}${line('Advances (cash)','+ '+money(f.g.adv))}${line('Udhaar received (cash)','+ '+money(f.g.ud))}${f.g.inc?line('Other income (cash)','+ '+money(f.g.inc)):''}${f.g.rf?line('Supplier refunds (cash)','+ '+money(f.g.rf)):''}
- <p class="mute" style="margin:8px 0 2px">Cash out</p>${line('Expenses (cash)','− '+money(f.g.exp))}${line('Supplier payments (cash)','− '+money(f.g.sup))}${line('Expected in drawer',`<span id="c_exp">${money(exp)}</span>`)}
- <label>Counted cash ₹</label><input id="c_cnt" type="number" value="${cl?cl.counted:''}" ${cl?'disabled':''} oninput="upClose()">
- <div class="top" style="margin-top:10px"><span>Difference</span><b id="c_diff">${cl?diffTxt(cl.counted-exp):'-'}</b></div>
- ${cl?'':`<button class="btn full" onclick="closeDay()">Close day</button>`}${cl&&me.role==='admin'?`<button class="btn l full" onclick="delClose('${d}')">Reopen day (admin)</button>`:''}</div>
- <div class="box"><b>Non-cash received</b>${line('UPI',money(f.upi))}${line('Card',money(f.card))}</div>
- <div class="box"><div class="top"><b style="font-size:15px">Other entries</b><button class="chip" onclick="entryForm()">+ Add</button></div>
- ${f.en.map(e=>line(`${esc(e.note)} <span class="mute">(${esc(e.mode)})</span>`,(e.kind==='income'?'+':'−')+money(e.amount),e.kind==='income'?'var(--ok)':'var(--no)')).join('')}
+ <p class="mute" style="margin:8px 0 2px">Cash out</p>${line('Shop expenses (cash)','− '+money(f.g.exp))}${f.g.wd?line('Owner / Bank withdrawal (cash)','− '+money(f.g.wd)):''}${f.g.arf?line('Advance refunds (cash)','− '+money(f.g.arf)):''}${line('Supplier payments (cash)','− '+money(f.g.sup))}${line('Expected in drawer',`<span id="c_exp">${money(exp)}</span>`)}
+ <label>Counted cash ₹</label><input id="c_cnt" type="number" value="${esc(cnt)}" ${cl?'disabled':''} oninput="closeDraft={date:cdate,open:$('#c_open').value,cnt:this.value};upClose()">
+ <div class="top" style="margin-top:10px"><span>Difference</span><b id="c_diff">${cl?diffTxt(cl.counted-exp):(cnt!==''?diffTxt(Number(cnt)-exp):'-')}</b></div>
+ ${cl?'':`<button class="btn full" onclick="closeDay(this)">Close day</button>`}${cl&&isAdm()?`<button class="btn l full" onclick="delClose('${d}')">Reopen day (admin)</button>`:''}</div>
+ <div class="box"><b>Non-cash received (net)</b>${line('UPI',money(f.upi))}${line('Card',money(f.card))}</div>
+ <div class="box"><div class="top"><b style="font-size:15px">Other entries</b><button class="chip" ${cl?'disabled':''} onclick="entryForm()">+ Add</button></div>
+ ${cl?'<p class="mute">Day is closed. Reopen to edit entries.</p>':''}
+ ${f.en.map(e=>{
+  const sign=e.kind==='income'?'+':'−',col=e.kind==='income'?'var(--ok)':'var(--no)';
+  const tagLbl=e.kind==='withdrawal'?' <span class="mute">(Owner/Bank)</span>':'';
+  const btns=canEdit&&isMgr()?`<span style="margin-left:6px">${e.tag==='udhaar'||isAdvRef(e)?'':`<button class="chip sm" onclick="editEntry('${e.id}')">Edit</button> `}${(!e.tag||isAdm())?`<button class="chip sm" onclick="removeEntry('${e.id}')">Del</button>`:''}</span>`:'';
+  return line(`${esc(e.note)}${tagLbl} <span class="mute">(${esc(e.mode)})</span> ${btns}`,sign+money(e.amount),col);
+ }).join('')}
  ${f.pu.map(p=>line(`Supplier: ${esc(p.supplier)} <span class="mute">(${esc(p.mode)})</span>`,'−'+money(p.paid),'var(--no)')).join('')}${f.rf.map(p=>line(`Supplier refund: ${esc(p.supplier)} <span class="mute">(${esc(p.mode)})</span>`,'+'+money(p.refund),'var(--ok)')).join('')}${f.en.length+f.pu.length+f.rf.length?'':'<p class="mute">Nothing added</p>'}</div>
  <div class="box"><b>Recent closings</b>${[...closes].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,7).map(c=>line(esc(c.date),diffTxt(c.diff),c.diff?'var(--no)':'var(--ok)')).join('')||'<p class="mute">None yet</p>'}</div>`;
 }
-function upClose(){const f=dayFigures(cdate),e=(Number($('#c_open').value)||0)+f.cashIn-f.cashOut,c=$('#c_cnt').value;$('#c_exp').textContent=money(e);$('#c_diff').textContent=c===''?'-':diffTxt(Number(c)-e)}
-async function closeDay(){const d=cdate,f=dayFigures(d),o=Number($('#c_open').value)||0,c=$('#c_cnt').value;if(c==='')return alert('Enter the counted cash first');const e=o+f.cashIn-f.cashOut;
- await saveClose(d,{date:d,opening:o,expected:e,counted:Number(c),diff:Number(c)-e,cashIn:f.cashIn,cashOut:f.cashOut,upi:f.upi,card:f.card,by:me.uid})}
-const entryForm=()=>ask('Add entry',[{k:'kind',l:'Type',o:['expense','income']},{k:'note',l:'Note',req:1},{k:'amount',l:'Amount ₹',t:'number',req:1},{k:'mode',l:'Mode',o:MODES}],v=>addEntry({date:cdate||today(),kind:v.kind,note:v.note,amount:Number(v.amount)||0,mode:v.mode,by:me.uid}));
+function upClose(){const d=cdate||today(),f=dayFigures(d,rangeJobs('d'+d,dayRange(d))),e=(Number($('#c_open').value)||0)+f.cashIn-f.cashOut,c=$('#c_cnt').value;$('#c_exp').textContent=money(e);$('#c_diff').textContent=c===''?'-':diffTxt(Number(c)-e)}
+async function closeDay(btn){return withLock(btn,async()=>{const d=cdate||today(),f=dayFigures(d,rangeJobs('d'+d,dayRange(d))),o=Number($('#c_open').value)||0,c=$('#c_cnt').value;if(c==='')return alert('Enter the counted cash first');const e=o+f.cashIn-f.cashOut;
+ await saveClose(d,{date:d,opening:o,expected:e,counted:Number(c),diff:Number(c)-e,cashIn:f.cashIn,cashOut:f.cashOut,upi:f.upi,card:f.card,by:me.uid});
+ closeDraft={date:'',open:null,cnt:''}})}
+const entryForm=()=>ask('Add entry',[{k:'kind',l:'Type',o:['expense','income','withdrawal']},{k:'note',l:'Note',req:1},{k:'amount',l:'Amount ₹',t:'number',req:1},{k:'mode',l:'Mode',o:MODES}],v=>addEntry({date:cdate||today(),kind:v.kind,note:v.note,amount:Number(v.amount)||0,mode:v.mode,by:me.uid}));
+function editEntry(id){
+ const e=entries.find(x=>x.id===id);if(!e)return;
+ ask('Edit entry',[{k:'kind',l:'Type',o:['expense','income','withdrawal'],v:e.kind},{k:'note',l:'Note',v:e.note,req:1},{k:'amount',l:'Amount ₹',t:'number',v:e.amount,req:1},{k:'mode',l:'Mode',o:MODES,v:e.mode}],
+ v=>updEntry(id,{kind:v.kind,note:v.note,amount:Number(v.amount)||0,mode:v.mode,editedBy:me.name,editedAt:TS()}));
+}
+async function removeEntry(id){
+ const e=entries.find(x=>x.id===id);if(!e)return;
+ if(e.tag==='udhaar'){
+  if(!confirm(`Delete udhaar payment "${e.note}" (${money(e.amount)})? This amount will be added back to the customer's pending udhaar.`))return;
+  if(e.job){
+   const j=jobs.find(x=>x.id===e.job)||(await db.collection('jobs').doc(e.job).get().then(d=>d.exists?{id:d.id,...d.data()}:null));
+   if(j)await upd(j.id,{due:(j.due||0)+e.amount,duePaid:Math.max(0,(j.duePaid||0)-e.amount)});
+  }
+  await delEntry(id);
+  return;
+ }
+ if(confirm(`Delete entry "${e.note}" (${money(e.amount)})?`))await delEntry(id);
+}
+
+/* ---------- Suppliers ---------- */
+async function loadPartJobs(force){
+ if(partJobsLoading)return;
+ if(partJobsLoaded&&!force)return;
+ partJobsLoading=1;
+ try{
+  const rs=await Promise.all([db.collection('jobs').where('part','>','').get(),db.collection('jobs').where('partCost','>',0).get()]);
+  const m={};rs.forEach(r=>r.docs.forEach(d=>m[d.id]={id:d.id,...d.data()}));
+  partJobs=Object.values(m);partJobsLoaded=1;
+ }catch(e){console.warn('partJobs load failed',e)}
+ finally{partJobsLoading=0;liveRender()}
+}
+function allPartJobs(){
+ const m={};
+ partJobs.forEach(j=>m[j.id]=j);
+ Object.values(HC).flat().forEach(j=>m[j.id]=j);
+ jobs.forEach(j=>m[j.id]=j);
+ return Object.values(m);
+}
 function suppView(){
  syncSuppliers();
- const names=supNames(),unvAll=purchases.filter(x=>x.verified===false),used=PL(jobs).filter(j=>j.part&&['ok','delivered'].includes(j.status));
+ if(!partJobsLoaded)loadPartJobs();
+ const names=supNames(),unvAll=purchases.filter(x=>x.verified===false),used=PL(allPartJobs()).filter(j=>j.part&&['ok','delivered'].includes(j.status));
  const unk=[...new Set(used.filter(j=>!names.some(n=>kk(n)===kk(j.supplier))).map(j=>j.supplier||'(blank)'))];
- return `<div class="row"><button class="btn" style="margin:0 0 6px" onclick="purchaseForm()">+ New purchase</button><button class="btn l" style="margin:0 0 6px" onclick="returnForm()">Return to supplier</button></div><button class="chip" style="margin-bottom:8px" onclick="supplierForm()">+ Add supplier</button>
+ return `<div class="row"><button class="btn" style="margin:0 0 6px" onclick="purchaseForm()">+ New purchase</button><button class="btn l" style="margin:0 0 6px" onclick="returnForm()">Return to supplier</button></div>
+ <div style="margin-bottom:8px"><button class="chip" onclick="supplierForm()">+ Add supplier</button> <button class="chip" onclick="loadPartJobs(1)">↻ Refresh stock</button></div>
+ ${!partJobsLoaded?'<p class="mute">Loading full jobs history for stock calculation...</p>':''}
  ${unvAll.length?`<div class="box"><b>Waiting for stock verification (${unvAll.length})</b>${unvAll.map(p=>line(`${esc(p.date.slice(5))} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+esc(p.qty):''}`,`<button class="chip" onclick="verifyP('${p.id}')">✓ Received</button>`)).join('')}</div>`:''}${unk.length?`<div class="box"><b class="err">Parts used from suppliers with no purchase entry</b><p class="mute">${unk.map(esc).join(', ')}</p></div>`:''}
  ${names.map(n=>{const p=purchases.filter(x=>kk(x.supplier)===kk(n)),sm=f=>p.reduce((a,x)=>a+(x[f]||0),0),bought=sm('amount'),paid=sm('paid'),ret=sm('returned'),rf=sm('refund'),u=used.filter(j=>kk(j.supplier)===kk(n)).reduce((a,j)=>a+(j.partCost||0),0),due=bought-ret-paid+rf;
  return `<div class="box"><div class="top"><b style="font-size:16px;color:var(--ink)">${esc(n)}</b><span><button class="chip" data-n="${esc(n)}" onclick="suppDay(this.dataset.n)">Daily items</button> <button class="chip" data-n="${esc(n)}" onclick="suppReport(this.dataset.n)">Report</button> <button class="chip" data-n="${esc(n)}" onclick="payForm(this.dataset.n)">Pay</button> <button class="chip" data-n="${esc(n)}" onclick="editSupplier(this.dataset.n)">Edit / Merge</button></span></div>
  <div class="kv" style="grid-template-columns:1fr auto">${rowKV('Purchased',money(bought))}${ret?rowKV('Returned',money(ret)):''}${rowKV('Used in jobs',money(u))}${rowKV('Stock in hand',money(bought-ret-u))}${rowKV('Paid',money(paid))}${rowKV(due<0?'Supplier credit':'Balance due',`<b style="color:${due>0?'var(--no)':'var(--ok)'}">${money(Math.abs(due))}</b>`)}</div>
  ${u>bought-ret?'<p class="err">Used more than purchased. Please check entries.</p>':''}${p.some(x=>x.verified===false)?'<p class="mute" style="color:var(--warn)">Some purchases are not verified yet</p>':''}</div>`}).join('')||'<p class="empty">No purchases yet</p>'}
- ${purchases.length?`<div class="box"><b>Recent entries</b>${[...purchases].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,8).map(p=>line(`${esc(p.date)} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+esc(p.qty):''} ${vbtn(p)}`,p.kind==='return'?'Return '+money(p.returned):p.amount?money(p.amount):'Paid '+money(p.paid))).join('')}</div>`:''}`;
+ ${purchases.length?`<div class="box"><b>Recent entries</b>${[...purchases].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,12).map(p=>line(`${esc(p.date)} · ${esc(p.supplier)} · ${esc(p.part)}${p.qty?' ×'+esc(p.qty):''} ${vbtn(p)} ${isMgr()?`<button class="chip sm" onclick="editPurchase('${p.id}')">Edit</button>`:''}`,p.kind==='return'?'Return '+money(p.returned):p.amount?money(p.amount):'Paid '+money(p.paid))).join('')}</div>`:''}`;
 }
 const purchaseForm=()=>ask('New purchase',[{k:'supplier',l:'Supplier',list:'sups',req:1},{k:'part',l:'Part',req:1},{k:'qty',l:'Quantity',t:'number',v:1},{k:'amount',l:'Total amount ₹',t:'number',req:1},{k:'paid',l:'Paid now ₹',t:'number',v:0},{k:'mode',l:'Paid via',o:MODES}],async v=>{const n=canonSup(v.supplier);await addPurchase({date:today(),supplier:n,part:v.part,qty:Number(v.qty)||0,amount:Number(v.amount)||0,paid:Number(v.paid)||0,verified:false,mode:v.mode,by:me.uid});await ensureSup(n)});
 const payForm=n=>ask('Pay '+n,[{k:'paid',l:'Amount paid ₹',t:'number',req:1},{k:'mode',l:'Paid via',o:MODES}],v=>addPurchase({date:today(),supplier:n,part:'Payment',qty:0,amount:0,paid:Number(v.paid)||0,mode:v.mode,by:me.uid}));
+function editPurchase(id,afterFn){
+ const p=purchases.find(x=>x.id===id);if(!p)return;
+ const isRet=p.kind==='return',isPay=!isRet&&p.part==='Payment'&&!p.amount;
+ const fields=[
+  {k:'date',l:'Date',t:'date',v:p.date,req:1},
+  {k:'supplier',l:'Supplier',list:'sups',v:p.supplier,req:1},
+  ...(isPay?[]:[{k:'part',l:'Part',v:p.part,req:1},{k:'qty',l:'Quantity',t:'number',v:p.qty||0}]),
+  ...(isRet?[{k:'returned',l:'Return value ₹',t:'number',v:p.returned||0,req:1},{k:'refund',l:'Refund received ₹',t:'number',v:p.refund||0}]:
+   isPay?[{k:'paid',l:'Amount paid ₹',t:'number',v:p.paid||0,req:1}]:
+   [{k:'amount',l:'Total amount ₹',t:'number',v:p.amount||0,req:1},{k:'paid',l:'Paid ₹',t:'number',v:p.paid||0}]),
+  {k:'mode',l:'Mode',o:MODES,v:p.mode||'Cash'}
+ ];
+ const delBtn=`<button class="btn r" id="p_del">Delete</button>`;
+ ask(isRet?'Edit return':isPay?'Edit payment':'Edit purchase',fields,async v=>{
+  const n=canonSup(v.supplier);await ensureSup(n);
+  const u={date:v.date,supplier:n,mode:v.mode,editedBy:me.name,editedAt:TS()};
+  if(isRet)Object.assign(u,{part:v.part,qty:Number(v.qty)||0,returned:Number(v.returned)||0,refund:Number(v.refund)||0});
+  else if(isPay)Object.assign(u,{paid:Number(v.paid)||0});
+  else Object.assign(u,{part:v.part,qty:Number(v.qty)||0,amount:Number(v.amount)||0,paid:Number(v.paid)||0});
+  await updPurchase(id,u);
+  if(afterFn)setTimeout(afterFn,20);
+ },delBtn);
+ $('#p_del').onclick=()=>withLock($('#p_del'),async()=>{
+  if(!confirm(`Delete this ${isRet?'return':isPay?'payment':'purchase'} entry (${p.supplier} · ${money(isRet?p.returned:isPay?p.paid:p.amount)})?`))return;
+  await delPurchase(id);closeM();if(afterFn)afterFn();
+ },'Deleting...');
+}
 
 function cancelJob(id){const j=jobs.find(x=>x.id===id);ask('Cancel job '+pv(j.no),[{k:'reason',l:'Reason (required)',req:1},{k:'refund',l:'Advance to refund ₹',t:'number',v:j.advance||0},{k:'mode',l:'Refund via',o:MODES}],async v=>{
- await upd(id,{status:'cancelled',reason:v.reason,cancelledBy:me.name,cancelledAt:TS()});const r=Number(v.refund)||0;if(r>0)await addEntry({date:today(),kind:'expense',note:'Advance refund '+pv(j.no),amount:r,mode:v.mode,by:me.uid})})}
+ await upd(id,{status:'cancelled',reason:v.reason,cancelledBy:me.name,cancelledAt:TS()});const r=Number(v.refund)||0;if(r>0)await addEntry({date:today(),kind:'expense',tag:'advRefund',job:id,note:'Advance refund '+pv(j.no),amount:r,mode:v.mode,by:me.uid})})}
 const returnForm=()=>ask('Return to supplier',[{k:'supplier',l:'Supplier',list:'sups',req:1},{k:'part',l:'Part returned',req:1},{k:'qty',l:'Quantity',t:'number',v:1},{k:'returned',l:'Return value ₹',t:'number',req:1},{k:'refund',l:'Refund received now ₹',t:'number',v:0},{k:'mode',l:'Refund via',o:MODES}],async v=>{const n=canonSup(v.supplier);await ensureSup(n);await addPurchase({date:today(),kind:'return',supplier:n,part:v.part,qty:Number(v.qty)||0,amount:0,paid:0,returned:Number(v.returned)||0,refund:Number(v.refund)||0,mode:v.mode,by:me.uid})});
 function suppReport(n,mon){
  mon=mon||today().slice(0,7);const full=mon==='all';
+ if(full&&!partJobsLoaded)loadPartJobs();
  const all=purchases.filter(x=>kk(x.supplier)===kk(n)).sort((a,b)=>a.date.localeCompare(b.date));let run=0;
  const rows=all.map(x=>{run+=(x.amount||0)-(x.returned||0)-(x.paid||0)+(x.refund||0);return {...x,run}}),m=full?rows:rows.filter(x=>x.date.startsWith(mon));
- const sm=f=>m.reduce((t,x)=>t+(x[f]||0),0),used=PL(full?jobs:(rangeJobs('t'+mon,monRange(mon),fetchDone)||jobs)).filter(j=>j.part&&['ok','delivered'].includes(j.status)&&kk(j.supplier)===kk(n)&&(full||(dayOf(j.doneAt)||dayOf(j.updatedAt)).startsWith(mon)));
+ const sm=f=>m.reduce((t,x)=>t+(x[f]||0),0),used=PL(full?allPartJobs():(rangeJobs('t'+mon,monRange(mon),fetchDone)||jobs)).filter(j=>j.part&&['ok','delivered'].includes(j.status)&&kk(j.supplier)===kk(n)&&(full||(dayOf(j.doneAt)||dayOf(j.updatedAt)).startsWith(mon)));
  if(!full&&!RC['t'+mon]){const w=setInterval(()=>{if(RC['t'+mon]){clearInterval(w);if($('#modal').style.display==='flex'&&$('#rep'))suppReport(n,mon)}},300)}
  const typ=x=>x.kind==='return'?'Return':x.part==='Payment'?'Payment':'Purchase',val=x=>x.kind==='return'?x.returned:x.part==='Payment'?x.paid:x.amount;
  $('#modal').style.display='flex';
  $('#mbody').innerHTML=`<div id="rep"><h3 style="margin:0">${esc(n)}: ${full?'full account statement':'monthly report'}</h3>
  ${full?'':`<label>Month</label><input type="month" value="${mon}" data-n="${esc(n)}" onchange="suppReport(this.dataset.n,this.value)">`}
  <div class="kv" style="grid-template-columns:1fr auto">${rowKV('Purchased',money(sm('amount')))}${rowKV('Returned',money(sm('returned')))}${rowKV('Paid',money(sm('paid')))}${rowKV('Refund received',money(sm('refund')))}${rowKV('Parts used in jobs',money(used.reduce((t,j)=>t+(j.partCost||0),0)))}${rowKV('Balance '+(run<0?'(supplier credit)':'due'),`<b>${money(Math.abs(run))}</b>`)}</div>
- <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th align="left">Date</th><th align="left">Type</th><th align="left">Part</th><th align="right">Amount</th><th align="right">Balance</th></tr>${m.map(x=>`<tr><td style="padding:4px 6px 4px 0">${esc(x.date.slice(2))}</td><td>${typ(x)}</td><td>${esc(x.part)}${x.qty?' ×'+esc(x.qty):''}</td><td style="text-align:right">${money(val(x))}</td><td style="text-align:right">${money(x.run)}</td></tr>`).join('')||'<tr><td colspan="5">No entries</td></tr>'}</table></div>
+ <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th align="left">Date</th><th align="left">Type</th><th align="left">Part</th><th align="right">Amount</th><th align="right">Balance</th><th></th></tr>${m.map(x=>`<tr><td style="padding:4px 6px 4px 0">${esc(x.date.slice(2))}</td><td>${typ(x)}</td><td>${esc(x.part)}${x.qty?' ×'+esc(x.qty):''}</td><td style="text-align:right">${money(val(x))}</td><td style="text-align:right">${money(x.run)}</td><td style="text-align:right">${isMgr()?`<button class="chip sm" data-id="${esc(x.id)}" data-n="${esc(n)}" data-m="${esc(mon)}" onclick="editPurchase(this.dataset.id,()=>suppReport(this.dataset.n,this.dataset.m))">Edit</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">No entries</td></tr>'}</table></div>
  ${used.length?`<div class="box"><b>Parts used in jobs, day-wise</b>${tbl(['Date','Items','Total'],Object.entries(used.reduce((a,j)=>{const k=dayOf(j.doneAt)||dayOf(j.updatedAt);(a[k]=a[k]||[]).push(j);return a},{})).sort((a,b)=>b[0].localeCompare(a[0])).map(([k,js])=>[esc(k.slice(5)),js.map(j=>`${esc(j.part)} ${money(j.partCost)}`).join('<br>'),money(js.reduce((t,j)=>t+(j.partCost||0),0))]))}</div>`:''}</div>
  <button class="btn" onclick="printRep()">Print</button>${full?'':`<button class="btn l" data-n="${esc(n)}" onclick="suppReport(this.dataset.n,'all')">Full statement</button>`}<button class="btn l" onclick="closeM()">Close</button>`}
-/* Item-wise list of everything taken from one supplier on one day: parts used in jobs + purchases + returns + payments */
+/* Item-wise list of everything taken from one supplier on one day */
 const timeOf=t=>t&&t.toDate?t.toDate().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'';
 function suppDay(n,d){
  d=d||today();const L=rangeJobs('t'+d.slice(0,7),monRange(d.slice(0,7)),fetchDone);
@@ -360,14 +555,15 @@ function suppDay(n,d){
  ${ret.length?`<div class="box"><b>Returned</b>${tbl(['Part','Qty','Value'],ret.map(x=>[esc(x.part),esc(x.qty||1),money(x.returned)]))}</div>`:''}
  ${tp?`<div class="box">${line('Paid to supplier today',money(tp))}</div>`:''}</div>
  <a class="btn g" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Share on WhatsApp</a><button class="btn" onclick="printRep()">Print</button><button class="btn l" onclick="closeM()">Close</button>`}
-function printRep(){const w=window.open('','_blank');if(!w)return alert('Please allow pop-ups to print');w.document.write(`<html><head><meta charset="utf-8"><title>Supplier report</title><style>body{font:14px sans-serif;padding:12px}.kv{display:grid;grid-template-columns:1fr auto;gap:2px 8px}.kv span{color:#555}input,label{display:none}td{border-bottom:1px solid #ddd;padding:4px}</style></head><body>${$('#rep').innerHTML}<script>onload=()=>print()<\/script></body></html>`);w.document.close()}
+function printRep(){const w=window.open('','_blank');if(!w)return alert('Please allow pop-ups to print');w.document.write(`<html><head><meta charset="utf-8"><title>Supplier report</title><style>body{font:14px sans-serif;padding:12px}.kv{display:grid;grid-template-columns:1fr auto;gap:2px 8px}.kv span{color:#555}input,label,button{display:none}td{border-bottom:1px solid #ddd;padding:4px}</style></head><body>${$('#rep').innerHTML}<script>onload=()=>print()<\/script></body></html>`);w.document.close()}
+
 /* ---------- Reports ---------- */
 let rview='over',rdate=null,rmon=null;const RC={},HC={};
 const dayRange=d=>{const a=new Date(d+'T00:00:00');return [a,new Date(a.getTime()+864e5)]},monRange=m=>{const [y,mo]=m.split('-').map(Number);return [new Date(y,mo-1,1),new Date(y,mo,1)]};
 function rangeJobs(key,r,fn){
- if(!RC[key]){if(!RC['l'+key]){RC['l'+key]=1;(fn||fetchRange)(r[0],r[1]).then(a=>{RC[key]=a;render()}).catch(e=>{RC[key]=[];alert('Could not load report: '+e.message);render()})}return null}
+ if(!RC[key]){if(!RC['l'+key]){RC['l'+key]=1;(fn||fetchRange)(r[0],r[1]).then(a=>{RC[key]=a;liveRender()}).catch(e=>{RC[key]=[];alert('Could not load report: '+e.message);render()})}return null}
  const m={};RC[key].forEach(j=>m[j.id]=j);jobs.forEach(j=>m[j.id]=j);return Object.values(m)}
-function withHist(a){if(!isMgr()||!/^\d{10}$/.test(q))return a;if(!HC[q]){HC[q]=[];jobsByMobile(q).then(r=>{HC[q]=r;render()}).catch(()=>{})}const ids=new Set(a.map(x=>x.id));return a.concat(HC[q].filter(x=>!ids.has(x.id)))}
+function withHist(a){if(!isMgr()||!/^\d{10}$/.test(q))return a;if(!HC[q]){HC[q]=[];jobsByMobile(q).then(r=>{HC[q]=r;renderJobsList()}).catch(()=>{})}const ids=new Set(a.map(x=>x.id));return a.concat(HC[q].filter(x=>!ids.has(x.id)))}
 const tbl=(h,rows)=>`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><tr>${h.map(x=>`<th align="left" style="color:var(--mute);font-weight:500;padding:4px 8px 4px 0">${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td style="padding:6px 8px 6px 0;border-top:1px solid var(--line)">${c}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${h.length}" class="mute">No data</td></tr>`}</table></div>`;
 function dashView(){return `<div class="row scroll">${[['over','Overview'],['udhaar','Udhaar'],['day','Daily'],['mon','Monthly'],['pend','Pending'],['staffr','Staff']].map(([k,l])=>`<button class="chip ${rview===k?'on':''}" onclick="rview='${k}';render()">${l}</button>`).join('')}<button class="chip" onclick="for(const k in RC)delete RC[k];render()">Refresh</button></div>`+({over:overView,udhaar:udhaarView,day:dailyView,mon:monthView,pend:pendView,staffr:staffReport}[rview])()}
 function dailyView(){
@@ -377,15 +573,20 @@ function dailyView(){
  const on=t=>dayOf(t)===d,cr=L.filter(j=>on(j.createdAt)),dv=L.filter(j=>j.status==='delivered'&&on(j.deliveredAt)),dn=L.filter(j=>on(j.doneAt)&&j.status!=='cancelled'),cn=L.filter(j=>j.status==='cancelled'&&on(j.cancelledAt));
  const sum=(a,f)=>a.reduce((t,j)=>t+(f(j)||0),0),bal=m=>sum(dv,j=>delPay(j,m));
  const ue=entries.filter(e=>e.tag==='udhaar'&&e.date===d),udr=m=>ue.filter(e=>e.mode===m).reduce((t,e)=>t+e.amount,0),udIn=udr('Cash')+udr('UPI')+udr('Card'),udOut=sum(dv,j=>j.credit);
- const cash=bal('Cash')+advBy(cr,'Cash')+udr('Cash'),upi=bal('UPI')+advBy(cr,'UPI')+udr('UPI'),card=bal('Card')+advBy(cr,'Card')+udr('Card'),rev=sum(dv,j=>j.received)+udOut,parts=sum(dv,j=>j.partCost),short=sum(dv,shortOf);
+ const arf=entries.filter(e=>isAdvRef(e)&&e.date===d),rfBy=m=>arf.filter(e=>e.mode===m).reduce((t,e)=>t+e.amount,0);
+ const cash=bal('Cash')+advBy(cr,'Cash')+udr('Cash')-rfBy('Cash'),upi=bal('UPI')+advBy(cr,'UPI')+udr('UPI')-rfBy('UPI'),card=bal('Card')+advBy(cr,'Card')+udr('Card')-rfBy('Card');
+ const rev=sum(dv,j=>j.received)+udOut,parts=sum(dv,j=>j.partCost),short=sum(dv,shortOf);
+ const shopExp=entries.filter(e=>e.date===d&&isShopExp(e)).reduce((t,e)=>t+(e.amount||0),0);
+ const otherInc=entries.filter(e=>e.date===d&&isOtherInc(e)).reduce((t,e)=>t+(e.amount||0),0);
+ const gross=rev-parts,net=gross+otherInc-shopExp;
  const okN=dn.filter(j=>!j.reason).length,noN=dn.length-okN,pend=jobs.filter(j=>['received','repair'].includes(j.status)).length,ready=jobs.filter(j=>['ok','no'].includes(j.status)).length;
  const T={},M={};dn.forEach(j=>{const k=j.techName||'Unknown';T[k]=T[k]||[0,0];T[k][j.reason?1:0]++});
  cr.forEach(j=>{const k=j.byName||'Unknown';M[k]=M[k]||[0,0];M[k][0]++});dv.forEach(j=>{const k=j.deliveredBy||'Unknown';M[k]=M[k]||[0,0];M[k][1]++});
- const txt=`Best Mobile Repairing - daily report ${d}\nNew jobs: ${cr.length}\nRepaired: ${okN}, Cannot repair: ${noN}\nDelivered: ${dv.length}, Cancelled: ${cn.length}\nCollection: Cash ${money(cash)}, UPI ${money(upi)}, Card ${money(card)} (Total ${money(cash+upi+card)})${isAdm()?`\nParts cost: ${money(parts)}, Profit: ${money(rev-parts)}`:''}\nDiscounts: ${money(short)}\nUdhaar given: ${money(udOut)}, Udhaar received: ${money(udIn)}\nStill pending: ${pend}, Ready to collect: ${ready}`;
+ const txt=`Best Mobile Repairing - daily report ${d}\nNew jobs: ${cr.length}\nRepaired: ${okN}, Cannot repair: ${noN}\nDelivered: ${dv.length}, Cancelled: ${cn.length}\nCollection: Cash ${money(cash)}, UPI ${money(upi)}, Card ${money(card)} (Total ${money(cash+upi+card)})${isAdm()?`\nParts cost: ${money(parts)}, Gross profit: ${money(gross)}\nShop expenses: ${money(shopExp)}, Net profit: ${money(net)}`:''}\nDiscounts: ${money(short)}\nUdhaar given: ${money(udOut)}, Udhaar received: ${money(udIn)}\nStill pending: ${pend}, Ready to collect: ${ready}`;
  const c2=(l,v)=>`<div class="box"><span>${l}</span><b>${v}</b></div>`;
  return h+`<div id="rep"><h3 style="margin:4px 0">Daily report ${d}</h3><div class="grid">${c2('New jobs',cr.length)}${c2('Repaired',okN)}${c2('Delivered',dv.length)}${c2('Cancelled',cn.length)}</div>
- <div class="box"><b>Collection</b>${line('Cash (incl. advances)',money(cash))}${line('UPI',money(upi))}${line('Card',money(card))}${line('Total',money(cash+upi+card))}</div>
- ${isAdm()?`<div class="box"><b>Profit</b>${line('Delivered value',money(rev))}${line('Parts cost','− '+money(parts))}${line('Profit',money(rev-parts),'var(--ok)')}${line('Discounts',money(short),short?'var(--no)':'')}</div>`:`<div class="box">${line('Discounts',money(short),short?'var(--no)':'')}</div>`}
+ <div class="box"><b>Collection (net)</b>${line('Cash (incl. advances)',money(cash))}${line('UPI',money(upi))}${line('Card',money(card))}${line('Total',money(cash+upi+card))}</div>
+ ${isAdm()?`<div class="box"><b>Profit &amp; Loss</b>${line('Delivered value',money(rev))}${line('Parts cost','− '+money(parts))}${line('Gross profit',money(gross))}${otherInc?line('Other shop income','+ '+money(otherInc),'var(--ok)'):''}${line('Shop expenses','− '+money(shopExp),shopExp?'var(--no)':'')}${line('Net profit',money(net),net<0?'var(--no)':'var(--ok)')}${line('Discounts',money(short),short?'var(--no)':'')}</div>`:`<div class="box">${line('Discounts',money(short),short?'var(--no)':'')}</div>`}
  ${handsetBox(L,d)}
  <div class="box"><b>Udhaar</b>${line('Given on udhaar today',money(udOut),udOut?'var(--no)':'')}${line('Udhaar received today (in collection above)',money(udIn),udIn?'var(--ok)':'')}${line('Total udhaar pending (now)',money(jobs.filter(j=>j.due>0).reduce((t,j)=>t+j.due,0)))}</div>
  <div class="box"><b>By technician</b>${tbl(['Name','Repaired','Cannot'],Object.entries(T).map(([k,v])=>[esc(k),v[0],v[1]]))}</div>
@@ -394,37 +595,40 @@ function dailyView(){
  <a class="btn g" style="display:inline-block;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Share on WhatsApp</a><button class="btn l" onclick="printRep()">Print</button>${csvBox()}`;
 }
 /* ---------- Owner reports ---------- */
-// Every money movement of one day, one row per handset.
 function dayRows(L,d){const on=t=>dayOf(t)===d,r=[],byId={};L.forEach(j=>byId[j.id]=j);jobs.forEach(j=>byId[j.id]=byId[j.id]||j);
  const pay=(m,a)=>({cash:m==='Cash'?a:0,upi:m==='UPI'?a:0,card:m==='Card'?a:0});
- L.filter(j=>j.advance>0&&on(j.createdAt)&&j.status!=='cancelled').forEach(j=>r.push({d,j,type:'Advance ('+(j.advMode||'Cash')+')',bill:0,...pay(j.advMode||'Cash',j.advance),ud:0,parts:0}));
+ L.filter(j=>j.advance>0&&on(j.createdAt)).forEach(j=>r.push({d,j,type:'Advance ('+(j.advMode||'Cash')+')',bill:0,...pay(j.advMode||'Cash',j.advance),ud:0,parts:0}));
  L.filter(j=>j.status==='delivered'&&on(j.deliveredAt)).forEach(j=>r.push({d,j,type:'Delivered',bill:billOf(j),cash:delPay(j,'Cash'),upi:delPay(j,'UPI'),card:delPay(j,'Card'),ud:j.credit||0,parts:j.partCost||0,val:(j.received||0)+(j.credit||0)}));
  entries.filter(e=>e.tag==='udhaar'&&e.date===d).forEach(e=>r.push({d,j:byId[e.job]||{name:e.note,model:'',no:0},type:'Udhaar received',bill:0,...pay(e.mode,e.amount),ud:0,parts:0}));
+ entries.filter(e=>isAdvRef(e)&&e.date===d).forEach(e=>r.push({d,j:byId[e.job]||{name:e.note,model:'',no:0},type:'Advance refund',bill:0,...pay(e.mode,-e.amount),ud:0,parts:0}));
  return r}
 const rowSum=(r,f)=>r.reduce((t,x)=>t+(x[f]||0),0);
 const tblS=(h,r)=>tbl(h,r).replace('font-size:14px','font-size:12px').replace(/padding:6px 8px 6px 0/g,'padding:5px 5px 5px 0');
 function handsetBox(L,d){const r=dayRows(L,d),A=isAdm();
  return `<div class="box"><b>Handset-wise money (${r.length})</b>${tblS(['Phone','Type','Bill','Cash','UPI','Card','Udhaar',...(A?['Parts']:[])],r.map(x=>[`${x.j.no?pv(x.j.no):''} ${esc(x.j.model)}<br><span class="mute">${esc(x.j.name)}</span>`,esc(x.type),x.bill?money(x.bill):'',x.cash?money(x.cash):'',x.upi?money(x.upi):'',x.card?money(x.card):'',x.ud?money(x.ud):'',...(A?[x.parts?money(x.parts):'']:[])]).concat(r.length?[['<b>Total</b>','',money(rowSum(r,'bill')),money(rowSum(r,'cash')),money(rowSum(r,'upi')),money(rowSum(r,'card')),money(rowSum(r,'ud')),...(A?[money(rowSum(r,'parts'))]:[])]]:[]))}</div>`}
-const csvBox=()=>`<div class="box"><b>Download report (Excel / CSV)</b><div class="row"><div><label>From</label><input type="date" id="cv_f" value="${today().slice(0,8)}01" max="${today()}"></div><div><label>To</label><input type="date" id="cv_t" value="${today()}" max="${today()}"></div></div><button class="btn full" onclick="dlRange()">Download</button></div>`;
-async function dlRange(){const f=$('#cv_f').value,t=$('#cv_t').value;if(!f||!t||f>t)return alert('Choose a correct From and To date');
+const csvBox=()=>`<div class="box"><b>Download report (Excel / CSV)</b><div class="row"><div><label>From</label><input type="date" id="cv_f" value="${today().slice(0,8)}01" max="${today()}"></div><div><label>To</label><input type="date" id="cv_t" value="${today()}" max="${today()}"></div></div><button class="btn full" onclick="dlRange(this)">Download</button></div>`;
+async function dlRange(btn){return withLock(btn,async()=>{const f=$('#cv_f').value,t=$('#cv_t').value;if(!f||!t||f>t)return alert('Choose a correct From and To date');
  try{const L=await fetchRange(dayRange(f)[0],dayRange(t)[1]),A=isAdm(),out=[['Date','Receipt','Customer','Mobile','Model','Problem','Type','Bill','Cash','UPI','Card','Udhaar',...(A?['Parts cost','Profit']:[]),'Technician']];
   for(let d=f;d<=t;d=new Date(new Date(d+'T00:00:00').getTime()+36e6*3).toLocaleDateString('en-CA'))dayRows(L,d).forEach(x=>out.push([d,x.j.no?pv(x.j.no):'',x.j.name,x.j.mobile,x.j.model,x.j.problem,x.type,x.bill,x.cash,x.upi,x.card,x.ud,...(A?[x.parts,x.type==='Delivered'?(x.val||0)-x.parts:'']:[]),x.j.techName]));
-  dl(`report-${f}-to-${t}.csv`,csv(out))}catch(e){alert('Download failed: '+e.message)}}
+  dl(`report-${f}-to-${t}.csv`,csv(out))}catch(e){alert('Download failed: '+e.message)}},'Preparing...')}
 const prevMon=m=>{const [y,mo]=m.split('-').map(Number);return new Date(y,mo-2,15).toLocaleDateString('en-CA').slice(0,7)};
 function monStats(L,m){const days=[],[a,b]=monRange(m);for(let t=new Date(a);t<b;t=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1)){const d=t.toLocaleDateString('en-CA');if(d>today())break;
   const r=dayRows(L,d),coll=rowSum(r,'cash')+rowSum(r,'upi')+rowSum(r,'card'),val=rowSum(r,'val'),parts=rowSum(r,'parts');
-  days.push({d,coll,val,parts,profit:val-parts,inJobs:L.filter(j=>dayOf(j.createdAt)===d).length,del:r.filter(x=>x.type==='Delivered').length})}
- const T={};['coll','val','parts','profit','inJobs','del'].forEach(k=>T[k]=days.reduce((t,x)=>t+x[k],0));return {days,T}}
+  const exp=entries.filter(e=>e.date===d&&isShopExp(e)).reduce((s,e)=>s+(e.amount||0),0);
+  const inc=entries.filter(e=>e.date===d&&isOtherInc(e)).reduce((s,e)=>s+(e.amount||0),0);
+  const gross=val-parts,net=gross+inc-exp;
+  days.push({d,coll,val,parts,gross,exp,inc,net,inJobs:L.filter(j=>dayOf(j.createdAt)===d).length,del:r.filter(x=>x.type==='Delivered').length})}
+ const T={};['coll','val','parts','gross','exp','inc','net','inJobs','del'].forEach(k=>T[k]=days.reduce((t,x)=>t+x[k],0));return {days,T}}
 function monthView(){
  const m=rmon||(rmon=today().slice(0,7)),pm=prevMon(m),L=rangeJobs('m'+m,monRange(m)),P=rangeJobs('m'+pm,monRange(pm)),A=isAdm();
  const h=`<div class="box"><label style="margin-top:0">Month</label><input type="month" value="${m}" max="${today().slice(0,7)}" onchange="rmon=this.value;render()"></div>`;
  if(!L||!P)return h+'<p class="empty">Loading report...</p>';
  const S=monStats(L,m),Q=monStats(P,pm).T,T=S.T,chg=(a,b)=>b?` <span class="mute" style="font-size:12px">(${a>=b?'▲':'▼'} ${Math.abs(Math.round((a-b)*100/b))}% vs ${pm.slice(5)}/${pm.slice(2,4)})</span>`:'';
- const cmp=(l,k,f=money)=>line(l+chg(T[k],Q[k]),f(T[k]));
+ const cmp=(l,k,f=money,c)=>line(l+chg(T[k],Q[k]),f(T[k]),c);
  const ms=L.filter(j=>dayOf(j.createdAt).startsWith(m)),top=f=>{const c={};ms.forEach(j=>{const k=kk(j[f]);if(k)(c[k]=c[k]||[String(j[f]).trim(),0])[1]++});return Object.values(c).sort((a,b)=>b[1]-a[1]).slice(0,5)};
  return h+`<div id="rep"><h3 style="margin:4px 0">Monthly summary ${m}</h3>
- <div class="box"><b>Month total</b>${cmp('Collection (Cash+UPI+Card)','coll')}${A?cmp('Delivered value','val')+cmp('Parts cost','parts')+cmp('Profit','profit'):''}${cmp('New jobs','inJobs',x=>x)}${cmp('Delivered','del',x=>x)}</div>
- <div class="box"><b>Day-wise</b>${tbl(['Date','Jobs','Delivered','Collection',...(A?['Parts','Profit']:[])],[...S.days].reverse().filter(x=>x.inJobs||x.del||x.coll).map(x=>[x.d.slice(8)+'/'+x.d.slice(5,7),x.inJobs,x.del,money(x.coll),...(A?[money(x.parts),money(x.profit)]:[])]))}</div>
+ <div class="box"><b>Month total</b>${cmp('Collection (Cash+UPI+Card)','coll')}${A?cmp('Delivered value','val')+cmp('Parts cost','parts')+cmp('Gross profit','gross')+(T.inc||Q.inc?cmp('Other shop income','inc'):'')+cmp('Shop expenses','exp')+cmp('Net profit','net',money,T.net<0?'var(--no)':'var(--ok)'):''}${cmp('New jobs','inJobs',x=>x)}${cmp('Delivered','del',x=>x)}</div>
+ <div class="box"><b>Day-wise</b>${tblS(['Date','Jobs','Del','Coll',...(A?['Parts','Exp','Net']:[])],[...S.days].reverse().filter(x=>x.inJobs||x.del||x.coll||x.exp||x.inc).map(x=>[x.d.slice(8)+'/'+x.d.slice(5,7),x.inJobs,x.del,money(x.coll),...(A?[money(x.parts),money(x.exp),money(x.net)]:[])]))}</div>
  <div class="box"><b>Top models</b>${tbl(['Model','Jobs'],top('model').map(([k,n])=>[esc(k),n]))}</div>
  <div class="box"><b>Top problems</b>${tbl(['Problem','Jobs'],top('problem').map(([k,n])=>[esc(k),n]))}</div></div>
  <button class="btn l" onclick="printRep()">Print</button>${csvBox()}`}
@@ -446,23 +650,24 @@ function staffReport(){
  return h+`<div id="rep"><h3 style="margin:4px 0">Staff report ${m}</h3><div class="box"><b>Technicians</b>${tbl(['Name','Repaired','Cannot',...(isAdm()?['Revenue']:[]),'Avg time'],Object.entries(T).map(([k,t])=>[esc(k),t.ok,t.no,...(isAdm()?[money(t.rev)]:[]),t.n?(t.hrs/t.n).toFixed(1)+'h':'-']))}</div>
  <div class="box"><b>Managers</b>${tbl(['Name','Created','Delivered','Collected'],Object.entries(M).map(([k,x])=>[esc(k),x.c,x.d,money(x.cash)]))}</div><p class="mute">Counts start from the day this version went live.</p></div><button class="btn l" onclick="printRep()">Print</button>`;
 }
+
 /* ---------- Backup ---------- */
-const backupBox=()=>`<div class="box"><h2>Backup</h2><p class="mute">Download your data as CSV (opens in Excel or Sheets).</p><label>Month</label><input type="month" id="bk_m" value="${today().slice(0,7)}"><button class="btn" onclick="exportJobs()">Jobs CSV</button><button class="btn l" onclick="exportSupp()">Suppliers CSV</button></div>`;
+const backupBox=()=>`<div class="box"><h2>Backup</h2><p class="mute">Download your data as CSV (opens in Excel or Sheets).</p><label>Month</label><input type="month" id="bk_m" value="${today().slice(0,7)}"><button class="btn" onclick="exportJobs(this)">Jobs CSV</button><button class="btn l" onclick="exportSupp()">Suppliers CSV</button></div>`;
 const csv=r=>r.map(x=>x.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(',')).join('\n');
 function dl(name,t){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
-async function exportJobs(){try{const m=$('#bk_m').value,L=await fetchRange(...monRange(m)),f=t=>t&&t.toDate?t.toDate().toLocaleDateString('en-CA'):'';
- dl(`jobs-${m}.csv`,csv([['Receipt','Date','Name','Mobile','Model','Problem','Estimate','Advance','Received','Mode','Status','Technician','Part','Supplier','Part cost','Delivered on','Reason','Final bill','Udhaar given','Udhaar pending','Paid Cash','Paid UPI','Paid Card']].concat(L.sort((a,b)=>a.no-b.no).map(j=>[pv(j.no),f(j.createdAt),j.name,j.mobile,j.model,j.problem,j.amount,j.advance,j.received,j.mode,j.status,j.techName,j.part,j.supplier,j.partCost,f(j.deliveredAt),j.reason,j.bill,j.credit,j.due,delPay(j,'Cash'),delPay(j,'UPI'),delPay(j,'Card')]))))}catch(e){alert('Export failed: '+e.message)}}
+async function exportJobs(btn){return withLock(btn,async()=>{try{const m=$('#bk_m').value,L=await fetchRange(...monRange(m)),f=t=>t&&t.toDate?t.toDate().toLocaleDateString('en-CA'):'';
+ dl(`jobs-${m}.csv`,csv([['Receipt','Date','Name','Mobile','Model','Problem','Estimate','Advance','Received','Mode','Status','Technician','Part','Supplier','Part cost','Delivered on','Reason','Final bill','Udhaar given','Udhaar pending','Paid Cash','Paid UPI','Paid Card','Refund']].concat(L.sort((a,b)=>a.no-b.no).map(j=>[pv(j.no),f(j.createdAt),j.name,j.mobile,j.model,j.problem,j.amount,j.advance,j.received,j.mode,j.status,j.techName,j.part,j.supplier,j.partCost,f(j.deliveredAt),j.reason,j.bill,j.credit,j.due,delPay(j,'Cash'),delPay(j,'UPI'),delPay(j,'Card'),j.refund||0]))))}catch(e){alert('Export failed: '+e.message)}},'Exporting...')}
 const exportSupp=()=>dl('suppliers.csv',csv([['Date','Supplier','Type','Part','Qty','Amount','Returned','Paid','Refund','Mode']].concat([...purchases].sort((a,b)=>a.date.localeCompare(b.date)).map(p=>[p.date,p.supplier,p.kind==='return'?'Return':p.part==='Payment'?'Payment':'Purchase',p.part,p.qty,p.amount,p.returned,p.paid,p.refund,p.mode]))));
-/* ---------- v3 helpers ---------- */
+
+/* ---------- Helpers ---------- */
 const cleanMob=m=>{let d=String(m||'').replace(/\D/g,'');if(d.length===12&&d.startsWith('91'))d=d.slice(2);if(d.length===11&&d.startsWith('0'))d=d.slice(1);return /^[6-9]\d{9}$/.test(d)?d:''};
 const parseEst=r=>{r=String(r||'').trim();return /^\d+(\.\d+)?$/.test(r)?{amount:Number(r),estText:''}:{amount:0,estText:r}};
 const advBy=(a,m)=>a.filter(j=>(j.advMode||'Cash')===m).reduce((t,j)=>t+(j.advance||0),0);
 const est=j=>j.amount?money(j.amount):(j.estText||'-');
 const verifyP=id=>{if(confirm('Confirm this stock was received from the supplier?'))verifyPurchase(id)};
-const vbtn=p=>p.verified===false?`<button class="chip" onclick="verifyP('${p.id}')">✓ Received</button>`:p.verified===true?'<span class="mute">✓ verified</span>':'';
+const vbtn=p=>p.verified===false?`<button class="chip sm" onclick="verifyP('${p.id}')">✓ Received</button>`:p.verified===true?'<span class="mute">✓ verified</span>':'';
 const canonSup=n=>{n=String(n||'').trim();return supNames().find(x=>kk(x)===kk(n))||n};
 const ensureSup=async n=>{if(n&&!suppliers.some(x=>kk(x)===kk(n)))await addSupplier(n)};
-// Make sure every supplier name in use is in the official list (so technicians can pick it). Managers only, once per session.
 function syncSuppliers(){if(!isMgr()||supSynced)return;supSynced=1;supNames().filter(n=>!suppliers.some(x=>kk(x)===kk(n))).forEach(n=>addSupplier(n).catch(()=>{}))}
 function editSupplier(old){const others=supNames().filter(n=>kk(n)!==kk(old));
  ask('Edit / merge: '+old,[{k:'into',l:'Merge into another supplier (same supplier typed differently)',o:['— no, just rename —',...others]},{k:'name',l:'Or type the correct name',v:old}],async v=>{
@@ -485,16 +690,18 @@ function mineView(){
 }
 const who=()=>me.role==='technician'?{tech:me.uid,techName:me.name}:{};
 const startWork=id=>upd(id,{status:'repair',tech:me.uid,techName:me.name});
-function termsBox(){return `<div class="box"><h2>Receipt terms &amp; conditions</h2><p class="mute">Printed at the bottom of every receipt. Paste your text here.</p><textarea id="terms" rows="8">${esc(settings.terms||'')}</textarea><button class="btn full" onclick="saveTerms()">Save terms</button></div>`}
-async function saveTerms(){try{await saveSettings({terms:$('#terms').value});alert('Terms saved')}catch(e){alert('Could not save: '+e.message)}}
+function termsBox(){return `<div class="box"><h2>Receipt terms &amp; conditions</h2><p class="mute">Printed at the bottom of every receipt. Paste your text here.</p><textarea id="terms" rows="8">${esc(settings.terms||'')}</textarea><button class="btn full" onclick="saveTerms(this)">Save terms</button></div>`}
+async function saveTerms(btn){return withLock(btn,async()=>{try{await saveSettings({terms:$('#terms').value});alert('Terms saved')}catch(e){alert('Could not save: '+e.message)}})}
+
 /*DATA-START*/
 // ====== Paste your Firebase config here ======
 const firebaseConfig={apiKey:"AIzaSyDDisSgmCJuSEukm8D_gQNEDfIOh5eKCz4",authDomain:"best-mobile-repairing-7bfdc.firebaseapp.com",projectId:"best-mobile-repairing-7bfdc",storageBucket:"best-mobile-repairing-7bfdc.firebasestorage.app",messagingSenderId:"996330983862",appId:"1:996330983862:web:4838fb2dc2ecbd5c9db117"};
 // =============================================
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore(),TS=()=>firebase.firestore.FieldValue.serverTimestamp();
+db.enablePersistence({synchronizeTabs:true}).catch(()=>{});
 let unsubs=[],mode='in';
-const upd=(id,d)=>db.collection('jobs').doc(id).update({...d,updatedAt:TS()});
+const upd=(id,d)=>{if(!jobs.some(x=>x.id===id)){for(const k in RC)delete RC[k];partJobsLoaded=0}return db.collection('jobs').doc(id).update({...d,updatedAt:TS()})};
 const nextNo=()=>{const r=db.collection('meta').doc('counter');return db.runTransaction(async t=>{const d=await t.get(r);const n=(d.exists?d.data().n:0)+1;t.set(r,{n});return n})};
 const addJob=d=>db.collection('jobs').add({...d,createdAt:TS(),updatedAt:TS()});
 const setRole=async(id,r)=>{try{await db.collection('users').doc(id).update({role:r})}catch(e){alert('Role was NOT saved.\nReason: '+(e.code||'')+' '+(e.message||e));render()}};
@@ -502,7 +709,7 @@ const jobsByMobile=m=>db.collection('jobs').where('mobile','==',m).get().then(r=
 const fetchRange=async(from,to)=>{const rs=await Promise.all(['createdAt','deliveredAt','doneAt'].map(f=>db.collection('jobs').where(f,'>=',from).where(f,'<',to).get()));const m={};rs.forEach(r=>r.docs.forEach(d=>m[d.id]={id:d.id,...d.data()}));return Object.values(m)};
 const addSupplier=n=>db.collection('suppliers').doc(kk(n).replace(/\//g,'-')).set({name:n.trim()});
 async function renameSupplier(old,nw){
- const spell=[...new Set([old,...suppliers,...purchases.map(p=>p.supplier),...PL(jobs).map(j=>j.supplier)].filter(n=>n&&kk(n)===kk(old)))];
+ const spell=[...new Set([old,...suppliers,...purchases.map(p=>p.supplier),...PL(allPartJobs()).map(j=>j.supplier)].filter(n=>n&&kk(n)===kk(old)))];
  const refs=[],J={},fix=n=>kk(n)===kk(old)?nw:n;for(let i=0;i<spell.length;i+=10){const part=spell.slice(i,i+10);
   (await db.collection('purchases').where('supplier','in',part).get()).docs.forEach(d=>refs.push([d.ref,{supplier:nw}]));
   for(const q of [db.collection('jobs').where('supplier','in',part),db.collection('jobs').where('suppliers','array-contains-any',part)])(await q.get()).docs.forEach(d=>J[d.id]=d)}
@@ -510,17 +717,21 @@ async function renameSupplier(old,nw){
  supDocs.filter(d=>kk(d.name)===kk(old)).forEach(d=>refs.push([d.ref||db.collection('suppliers').doc(d.id),null]));
  refs.push([db.collection('suppliers').doc(kk(nw).replace(/\//g,'-')),{name:nw},1]);
  for(let i=0;i<refs.length;i+=400){const b=db.batch();refs.slice(i,i+400).forEach(([r,d,set])=>d===null?b.delete(r):set?b.set(r,d):b.update(r,d));await b.commit()}
- alert(`Done. ${refs.length-1} records updated.`)}
+ partJobsLoaded=0;alert(`Done. ${refs.length-1} records updated.`)}
 const verifyPurchase=id=>db.collection('purchases').doc(id).update({verified:true,verifiedBy:me.name});
 const fetchDone=async(from,to)=>(await db.collection('jobs').where('doneAt','>=',from).where('doneAt','<',to).get()).docs.map(d=>({id:d.id,...d.data()}));
 const saveSettings=d=>db.collection('meta').doc('settings').set(d,{merge:true});
 const purgePhotos=id=>db.collection('jobs').doc(id).update({photos:[]});
 const addEntry=d=>db.collection('entries').add({...d,createdAt:TS()});
+const updEntry=(id,d)=>db.collection('entries').doc(id).update(d);
+const delEntry=id=>db.collection('entries').doc(id).delete();
 const addPurchase=d=>db.collection('purchases').add({...d,createdAt:TS()});
+const updPurchase=(id,d)=>db.collection('purchases').doc(id).update(d);
+const delPurchase=id=>db.collection('purchases').doc(id).delete();
 const saveClose=(date,d)=>db.collection('closes').doc(date).set({...d,createdAt:TS()});
 const delClose=date=>db.collection('closes').doc(date).delete();
 const userBtn=()=>`<button class="chip" onclick="auth.signOut()">Sign out</button>`;
-function loginView(msg){$('#app').innerHTML=`<main class="gate"><div class="box"><div class="logo big">B</div><h2>Best Mobile Repairing</h2><p class="mute">Repair job management</p>
+function loginView(msg){$('#app').innerHTML=`${netBar()}<main class="gate"><div class="box"><div class="logo big">B</div><h2>Best Mobile Repairing</h2><p class="mute">Repair job management</p>
  ${mode==='up'?'<label>Full name</label><input id="nm">':''}<label>Email</label><input id="em" type="email" autocomplete="username"><label>Password</label><input id="pw" type="password" autocomplete="current-password">
  <p class="err">${esc(msg||'')}</p><button class="btn full" onclick="${mode==='up'?'signup()':'login()'}">${mode==='up'?'Request access':'Sign in'}</button>
  <button class="btn l full" onclick="mode='${mode==='up'?'in':'up'}';loginView()">${mode==='up'?'I already have an account':'New staff? Create account'}</button>${mode==='up'?'':'<button class="btn l full" onclick="resetPw()">Forgot password?</button>'}</div></main>`}
@@ -530,24 +741,22 @@ async function signup(){window._nm=($('#nm').value||'').trim();try{await auth.cr
 let sub2=[];
 function listen(){sub2.forEach(f=>f());sub2=[];
  if(!CAN[me.role])return render();
- sub2.push(db.collection('suppliers').onSnapshot(s=>{supDocs=s.docs.map(x=>({id:x.id,name:x.data().name}));suppliers=supDocs.map(x=>x.name);render()}));
- sub2.push(db.collection('meta').doc('settings').onSnapshot(s=>{settings=s.exists?s.data():{};render()}));
- // All open jobs (never cut off) + the latest 200 for history, merged.
- let jOpen=[],jRecent=[],jDue=[];const mergeJobs=()=>{const m={};jRecent.forEach(j=>m[j.id]=j);jDue.forEach(j=>m[j.id]=j);jOpen.forEach(j=>m[j.id]=j);jobs=Object.values(m).sort((a,b)=>b.no-a.no);render();if(isMgr())cleanup()};
+ sub2.push(db.collection('suppliers').onSnapshot(s=>{supDocs=s.docs.map(x=>({id:x.id,name:x.data().name}));suppliers=supDocs.map(x=>x.name);liveRender()}));
+ sub2.push(db.collection('meta').doc('settings').onSnapshot(s=>{settings=s.exists?s.data():{};liveRender()}));
+ let jOpen=[],jRecent=[],jDue=[];const mergeJobs=()=>{const m={};jRecent.forEach(j=>m[j.id]=j);jDue.forEach(j=>m[j.id]=j);jOpen.forEach(j=>m[j.id]=j);jobs=Object.values(m).sort((a,b)=>b.no-a.no);liveRender();if(isMgr())cleanup()};
  const snap=s=>s.docs.map(x=>({id:x.id,...x.data()}));
  sub2.push(db.collection('jobs').where('status','in',['received','repair','ok','no']).onSnapshot(s=>{jOpen=snap(s);mergeJobs()}));
  if(isMgr()){sub2.push(db.collection('jobs').orderBy('no','desc').limit(200).onSnapshot(s=>{jRecent=snap(s);mergeJobs()}));
   sub2.push(db.collection('jobs').where('due','>',0).onSnapshot(s=>{jDue=snap(s);mergeJobs()}))}
- if(isMgr()){sub2.push(db.collection('users').onSnapshot(s=>{staff=s.docs.map(x=>({id:x.id,...x.data()}));render()}));
-  // Purchases: all of them (supplier balances need full history). Entries/closes: newest 1000 by date.
-  ['entries','purchases','closes'].forEach(c=>sub2.push((c==='purchases'?db.collection(c):db.collection(c).orderBy('date','desc').limit(1000)).onSnapshot(s=>{const a=s.docs.map(x=>({id:x.id,...x.data()}));if(c==='entries')entries=a;else if(c==='purchases')purchases=a;else closes=a;render()})))}
+ if(isMgr()){sub2.push(db.collection('users').onSnapshot(s=>{staff=s.docs.map(x=>({id:x.id,...x.data()}));liveRender()}));
+  ['entries','purchases','closes'].forEach(c=>sub2.push((c==='purchases'?db.collection(c):db.collection(c).orderBy('date','desc').limit(1000)).onSnapshot(s=>{const a=s.docs.map(x=>({id:x.id,...x.data()}));if(c==='entries')entries=a;else if(c==='purchases')purchases=a;else closes=a;liveRender()})))}
  render()}
 auth.onAuthStateChanged(async u=>{
  unsubs.forEach(f=>f());unsubs=[];sub2.forEach(f=>f());sub2=[];
  if(!u){me=null;return loginView()}
  const ref=db.collection('users').doc(u.uid);const d=await ref.get();
  if(!d.exists)await ref.set({name:window._nm||u.email.split('@')[0],email:u.email,role:'pending'});
- unsubs.push(ref.onSnapshot(s=>{if(!s.exists)return;const old=me&&me.role;me={uid:u.uid,...s.data()};if(old!==me.role)listen();else render()}));
+ unsubs.push(ref.onSnapshot(s=>{if(!s.exists)return;const old=me&&me.role;me={uid:u.uid,...s.data()};if(old!==me.role)listen();else liveRender()}));
 });
 /*DATA-END*/
 </script></body></html>
